@@ -59,3 +59,43 @@ describe('ProtectedRoute', () => {
     expect(screen.getByText('Dashboard')).toBeInTheDocument();
   });
 });
+
+describe('ProtectedRoute: platform owners and unavailable workspaces', () => {
+  it('sends a platform owner to the platform area instead of the customer POS', () => {
+    mockAuth = { isAuthenticated: true, loading: false, user: { role: 'VIEWER', platform: { role: 'PLATFORM_OWNER' }, permissions: [] } };
+    render(
+      <MemoryRouter initialEntries={['/customers']}>
+        <Routes>
+          <Route path="/customers" element={<ProtectedRoute><div>Customers</div></ProtectedRoute>} />
+          <Route path="/platform" element={<div>Platform home</div>} />
+        </Routes>
+      </MemoryRouter>
+    );
+    expect(screen.getByText('Platform home')).toBeInTheDocument();
+    expect(screen.queryByText('Customers')).not.toBeInTheDocument();
+  });
+
+  it('explains a suspended company instead of rendering the POS', () => {
+    mockAuth = {
+      isAuthenticated: true,
+      loading: false,
+      logout: vi.fn(),
+      user: {
+        role: 'ADMIN',
+        permissions: ['sales:read'],
+        tenant: { name: 'Acme Ltd', status: 'SUSPENDED' },
+        workspace: { ok: false, code: 'TENANT_SUSPENDED', message: 'This company account is suspended.' },
+      },
+    };
+    renderAt('/x', <ProtectedRoute><div>POS content</div></ProtectedRoute>);
+    expect(screen.queryByText('POS content')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(/suspended/i);
+    expect(screen.getByText('Acme Ltd')).toBeInTheDocument();
+  });
+
+  it('a normal customer user (workspace ok or unspecified) is unaffected', () => {
+    mockAuth = { isAuthenticated: true, loading: false, user: { role: 'ADMIN', permissions: [], workspace: { ok: true } } };
+    renderAt('/x', <ProtectedRoute><div>POS content</div></ProtectedRoute>);
+    expect(screen.getByText('POS content')).toBeInTheDocument();
+  });
+});

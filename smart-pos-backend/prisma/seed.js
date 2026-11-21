@@ -2,6 +2,7 @@ const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcryptjs');
 const { ensureDefaultBranch } = require('../lib/ensureDefaultBranch');
 const { ensureDefaultBusinessProfile } = require('../lib/ensureBusinessProfile');
+const { ensureDefaultMembership } = require('../lib/ensureDefaultTenant');
 const { DEFAULT_PERMISSIONS } = require('../lib/permissions');
 
 const prisma = new PrismaClient();
@@ -68,6 +69,10 @@ async function main() {
       role: 'CASHIER'
     }
   });
+
+  // Seed users belong to the legacy tenant (the existing single business).
+  await ensureDefaultMembership(admin.id, 'ADMIN', prisma);
+  await ensureDefaultMembership(cashier.id, 'CASHIER', prisma);
 
   // Create categories
   const beveragesCategory = await prisma.category.create({

@@ -4,7 +4,9 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import LoginForm from './components/auth/LoginForm';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import MainLayout from './components/layout/MainLayout';
-import { getHomeRoute } from './lib/roleHome';
+import { getHomeRouteForUser } from './lib/roleHome';
+import PlatformRoute from './components/platform/PlatformRoute';
+import PlatformLayout from './components/platform/PlatformLayout';
 
 // Eager: the till and the landing screen. A cashier must never wait on a chunk
 // fetch mid-queue, and on a shaky connection a lazy Cashier route could fail to
@@ -30,13 +32,23 @@ const ZraSyncPage = lazy(() => import('./pages/ZraSyncPage'));
 const AuditLogPage = lazy(() => import('./pages/AuditLogPage'));
 const RolesPage = lazy(() => import('./pages/RolesPage'));
 
+// NUMZ platform administration and the public registration / invitation pages.
+const PlatformDashboardPage = lazy(() => import('./pages/platform/PlatformDashboardPage'));
+const PlatformCustomersPage = lazy(() => import('./pages/platform/PlatformCustomersPage'));
+const PlatformCustomerDetailPage = lazy(() => import('./pages/platform/PlatformCustomerDetailPage'));
+const PlatformNewCustomerPage = lazy(() => import('./pages/platform/PlatformNewCustomerPage'));
+const PlatformRegistrationsPage = lazy(() => import('./pages/platform/PlatformRegistrationsPage'));
+const PlatformAuditPage = lazy(() => import('./pages/platform/PlatformAuditPage'));
+const RegisterCustomerPage = lazy(() => import('./pages/public/RegisterCustomerPage'));
+const AcceptInvitationPage = lazy(() => import('./pages/public/AcceptInvitationPage'));
+
 // The default landing route and the catch-all fallback both need to depend
 // on who's logged in — a CASHIER has no Dashboard workspace at all (see
 // navItems.js's DASHBOARD_ITEM), so both must resolve to /cashier for them
 // and /dashboard for everyone else, never a hard-coded /dashboard.
 function HomeRedirect() {
   const { user } = useAuth();
-  return <Navigate to={getHomeRoute(user?.role)} replace />;
+  return <Navigate to={getHomeRouteForUser(user)} replace />;
 }
 
 function App() {
@@ -47,6 +59,39 @@ function App() {
           <Routes>
             {/* Public Routes */}
             <Route path="/login" element={<LoginForm />} />
+            <Route
+              path="/register"
+              element={
+                <React.Suspense fallback={null}>
+                  <RegisterCustomerPage />
+                </React.Suspense>
+              }
+            />
+            <Route
+              path="/invite/:token"
+              element={
+                <React.Suspense fallback={null}>
+                  <AcceptInvitationPage />
+                </React.Suspense>
+              }
+            />
+
+            {/* NUMZ platform administration (separate shell from the customer POS) */}
+            <Route
+              path="/platform"
+              element={
+                <PlatformRoute>
+                  <PlatformLayout />
+                </PlatformRoute>
+              }
+            >
+              <Route index element={<PlatformDashboardPage />} />
+              <Route path="customers" element={<PlatformCustomersPage />} />
+              <Route path="customers/new" element={<PlatformNewCustomerPage />} />
+              <Route path="customers/:id" element={<PlatformCustomerDetailPage />} />
+              <Route path="registrations" element={<PlatformRegistrationsPage />} />
+              <Route path="audit" element={<PlatformAuditPage />} />
+            </Route>
 
             {/* Protected Routes */}
             <Route

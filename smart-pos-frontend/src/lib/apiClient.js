@@ -64,6 +64,16 @@ export class NetworkError extends Error {
   }
 }
 
+// The server refuses business requests when a person's company is suspended or
+// has no usable workspace. Tell the app (AuthContext listens) so it can show
+// the reason instead of a screen full of failing requests.
+const WORKSPACE_CODES = new Set(['TENANT_SUSPENDED', 'WORKSPACE_NOT_AVAILABLE', 'TENANT_REQUIRED']);
+function announceWorkspaceRefusal(status, data) {
+  if (status === 403 && data && WORKSPACE_CODES.has(data.code) && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('smartpos:workspace-blocked', { detail: data }));
+  }
+}
+
 function handleUnauthorized(status, path) {
   if (status === 401 && !String(path).includes('/login')) {
     clearToken();
@@ -109,6 +119,7 @@ export async function apiFetch(path, options = {}) {
 
   if (!res.ok) {
     handleUnauthorized(res.status, path);
+    announceWorkspaceRefusal(res.status, data);
     throw new ApiError(data?.error || res.statusText || 'Request failed', res.status, data);
   }
 

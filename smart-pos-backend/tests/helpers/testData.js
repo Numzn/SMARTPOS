@@ -6,6 +6,7 @@
 
 const prisma = require('../../lib/prisma');
 const { ensureDefaultBranch, DEFAULT_BRANCH_CODE } = require('../../lib/ensureDefaultBranch');
+const { ensureDefaultMembership } = require('../../lib/ensureDefaultTenant');
 
 let counter = 0;
 function uniqueSuffix() {
@@ -19,7 +20,7 @@ async function createTestBranch() {
 
 async function createTestUser(overrides = {}) {
   const suffix = uniqueSuffix();
-  return prisma.user.create({
+  const user = await prisma.user.create({
     data: {
       email: `test-user-${suffix}@smartpos.test`,
       name: 'Test User',
@@ -30,6 +31,10 @@ async function createTestUser(overrides = {}) {
       ...overrides,
     },
   });
+  // Tenant gate (middleware/auth.js): a user only reaches business routes with
+  // an active membership in the legacy tenant, exactly like a real staff member.
+  await ensureDefaultMembership(user.id, user.role);
+  return user;
 }
 
 async function createTestCategory() {

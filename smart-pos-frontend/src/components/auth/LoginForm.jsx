@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { useConnectivity } from '../../hooks/useConnectivity';
 import { API_ROOT } from '../../lib/apiClient';
-import { getHomeRoute } from '../../lib/roleHome';
+import { getHomeRouteForUser } from '../../lib/roleHome';
 import { Server, AlertCircle, Loader2 } from 'lucide-react';
 
 const API_DISPLAY = API_ROOT.replace(/^https?:\/\//, '');
@@ -24,7 +24,7 @@ const LoginForm = () => {
   const apiStatus = connectivity === 'ONLINE' ? 'online' : connectivity === 'OFFLINE' ? 'offline' : 'checking';
 
   if (isAuthenticated) {
-    return <Navigate to={getHomeRoute(user?.role)} replace />;
+    return <Navigate to={getHomeRouteForUser(user)} replace />;
   }
 
   const handleChange = (e) => {
@@ -39,7 +39,7 @@ const LoginForm = () => {
 
     const result = await login(formData.email, formData.password);
     if (result.success) {
-      navigate(getHomeRoute(result.user?.role), { replace: true });
+      navigate(getHomeRouteForUser(result.user), { replace: true });
     } else {
       setError(result.error);
     }
@@ -161,6 +161,11 @@ const LoginForm = () => {
               </button>
             </div>
           </form>
+
+          <p className="mt-4 text-center text-xs text-gray-600">
+            New business?{' '}
+            <Link to="/register" className="text-blue-700 hover:underline">Register your company</Link>
+          </p>
 
           <p className="mt-4 text-center text-[11px] text-gray-500 flex items-center justify-center gap-1">
             <Server className="w-3 h-3" />

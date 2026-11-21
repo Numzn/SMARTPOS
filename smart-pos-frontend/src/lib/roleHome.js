@@ -6,3 +6,10 @@
 export function getHomeRoute(role) {
   return role === 'CASHIER' ? '/cashier' : '/dashboard';
 }
+
+// A signed-in person lands in the workspace that matches who they are: NUMZ
+// platform owners go to the platform portal, everyone else by role as above.
+export function getHomeRouteForUser(user) {
+  if (user?.platform) return '/platform';
+  return getHomeRoute(user?.role);
+}

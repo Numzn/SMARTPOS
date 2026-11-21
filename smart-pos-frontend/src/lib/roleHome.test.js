@@ -13,3 +13,16 @@ describe('getHomeRoute', () => {
     }
   );
 });
+
+import { getHomeRouteForUser } from './roleHome';
+
+describe('getHomeRouteForUser', () => {
+  it('sends platform owners to the platform portal regardless of their role', () => {
+    expect(getHomeRouteForUser({ role: 'VIEWER', platform: { role: 'PLATFORM_OWNER' } })).toBe('/platform');
+  });
+  it('falls back to the role-based home for everyone else', () => {
+    expect(getHomeRouteForUser({ role: 'CASHIER', platform: null })).toBe('/cashier');
+    expect(getHomeRouteForUser({ role: 'ADMIN' })).toBe('/dashboard');
+    expect(getHomeRouteForUser(null)).toBe('/dashboard');
+  });
+});

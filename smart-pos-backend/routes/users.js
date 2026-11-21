@@ -4,7 +4,8 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const prisma = require('../lib/prisma');
-const { authenticateToken, requireRole, requirePermission, sessionManager } = require('../middleware/auth');
+const { authenticateToken, authenticateAccount, requireRole, requirePermission, sessionManager } = require('../middleware/auth');
+const { getAccountContext, memberOfTenant, findManagedUser } = require('../lib/accountContext');
 const { getEffectivePermissions } = require('../lib/permissions');
 const { loginLimiter } = require('../middleware/rateLimit');
 const auditService = require('../services/auditService');
@@ -29,6 +30,9 @@ const safeAuditAuth = (userId, success, details) => {
 router.get('/', authenticateToken, requireRole('ADMIN'), async (req, res) => {
   try {
     const users = await prisma.user.findMany({
+      // Tenant isolation: users are a global identity table, so a company
+      // admin only ever lists the people who are members of THEIR company.
+      where: memberOfTenant(req.user.tenantId),
       select: {
         id: true,
         email: true,
@@ -52,7 +56,7 @@ router.get('/', authenticateToken, requireRole('ADMIN'), async (req, res) => {
 });
 
 // Get current user profile
-router.get('/profile', authenticateToken, async (req, res) => {
+router.get('/profile', authenticateAccount, async (req, res) => {
   try {
     const user = await prisma.user.findUnique({
       where: { id: req.user.userId },
@@ -69,9 +73,13 @@ router.get('/profile', authenticateToken, async (req, res) => {
       return res.status(404).json({ error: 'User not found' });
     }
     
+    const account = await getAccountContext(user.id);
     res.json({
       ...user,
       permissions: await getEffectivePermissions(user.role),
+      platform: account.platform,
+      tenant: account.tenant,
+      workspace: account.workspace,
     });
   } catch (error) {
     console.error('Error fetching user profile:', error);
@@ -115,7 +123,11 @@ router.post('/register', authenticateToken, requireRole('ADMIN'), async (req, re
         email,
         name,
         password: hashedPassword,
-        role
+        role,
+        // New staff belong to the creating admin's company only.
+        tenantMemberships: {
+          create: { tenantId: req.user.tenantId, role: role === 'ADMIN' ? 'TENANT_ADMIN' : 'MEMBER' },
+        },
       },
       select: {
         id: true,
@@ -159,9 +171,13 @@ router.post('/login', loginLimiter, async (req, res) => {
     }
 
     // Find user
-    const user = await prisma.user.findUnique({
-      where: { email }
-    });
+    // Accounts created through invitations are stored lower-cased; accept the
+    // address however the person types it.
+    const user =
+      (await prisma.user.findUnique({ where: { email } })) ||
+      (typeof email === 'string' && email !== email.toLowerCase()
+        ? await prisma.user.findUnique({ where: { email: email.toLowerCase() } })
+        : null);
 
     if (!user) {
       return res.status(400).json({
@@ -193,6 +209,20 @@ router.post('/login', loginLimiter, async (req, res) => {
       });
     }
     
+    // Workspace check, AFTER the credentials are proven (so it cannot be used
+    // to probe which emails exist). A person whose company is suspended, or
+    // whose company workspace is not available yet, gets a clear refusal and no
+    // token; platform owners have no workspace and are let through.
+    const account = await getAccountContext(user.id);
+    if (!account.platform && !account.workspace.ok) {
+      safeAuditAuth(user.id, false, {
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+        errorMessage: `Workspace unavailable: ${account.workspace.code}`,
+      });
+      return res.status(403).json({ error: account.workspace.message, code: account.workspace.code });
+    }
+
     // Generate JWT token with extended expiry for remember me. The token's
     // embedded `permissions` is a snapshot for client-side display only —
     // authenticateToken always re-resolves fresh from RolePermission on
@@ -243,7 +273,9 @@ router.post('/login', loginLimiter, async (req, res) => {
         email: user.email,
         name: user.name,
         role: user.role,
-        permissions: loginPermissions
+        permissions: loginPermissions,
+        platform: account.platform,
+        tenant: account.tenant,
       }
     });
   } catch (error) {
@@ -256,7 +288,7 @@ router.post('/login', loginLimiter, async (req, res) => {
 });
 
 // Update user profile
-router.put('/profile', authenticateToken, async (req, res) => {
+router.put('/profile', authenticateAccount, async (req, res) => {
   try {
     const { name, email } = req.body;
     
@@ -295,7 +327,7 @@ router.put('/profile', authenticateToken, async (req, res) => {
 });
 
 // Change password
-router.put('/change-password', authenticateToken, async (req, res) => {
+router.put('/change-password', authenticateAccount, async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body;
     
@@ -345,7 +377,7 @@ router.put('/change-password', authenticateToken, async (req, res) => {
 });
 
 // Enhanced logout with session management
-router.post('/logout', authenticateToken, async (req, res) => {
+router.post('/logout', authenticateAccount, async (req, res) => {
   try {
     const sessionId = req.headers['x-session-id'];
     
@@ -479,8 +511,8 @@ router.get('/permissions', authenticateToken, (req, res) => {
 // so this wildcard segment can never shadow /profile, /sessions, etc.
 router.get('/:id', authenticateToken, requireRole('ADMIN'), async (req, res) => {
   try {
-    const user = await prisma.user.findUnique({
-      where: { id: req.params.id },
+    const user = await prisma.user.findFirst({
+      where: { id: req.params.id, ...memberOfTenant(req.user.tenantId) },
       select: {
         id: true,
         email: true,
@@ -515,10 +547,11 @@ router.put('/:id', authenticateToken, requireRole('ADMIN'), async (req, res) => 
       return res.status(400).json({ error: `Invalid role: ${role}` });
     }
 
-    const existing = await prisma.user.findUnique({ where: { id } });
-    if (!existing) {
-      return res.status(404).json({ error: 'User not found' });
+    const managed = await findManagedUser(id, req.user.tenantId);
+    if (managed.error) {
+      return res.status(managed.status).json({ error: managed.error, code: managed.code });
     }
+    const existing = managed.user;
 
     if (id === req.user.userId && isActive === false) {
       return res.status(400).json({ error: 'You cannot deactivate your own account' });
@@ -568,10 +601,11 @@ router.put('/:id', authenticateToken, requireRole('ADMIN'), async (req, res) => 
 router.post('/:id/reset-password', authenticateToken, requireRole('ADMIN'), async (req, res) => {
   try {
     const { id } = req.params;
-    const existing = await prisma.user.findUnique({ where: { id } });
-    if (!existing) {
-      return res.status(404).json({ error: 'User not found' });
+    const managed = await findManagedUser(id, req.user.tenantId);
+    if (managed.error) {
+      return res.status(managed.status).json({ error: managed.error, code: managed.code });
     }
+    const existing = managed.user;
 
     const suppliedPassword = req.body.newPassword;
     const newPassword = suppliedPassword || generateTempPassword();
@@ -618,10 +652,11 @@ router.post('/:id/reset-password', authenticateToken, requireRole('ADMIN'), asyn
 router.post('/:id/pin', authenticateToken, requireRole('ADMIN'), async (req, res) => {
   try {
     const { id } = req.params;
-    const existing = await prisma.user.findUnique({ where: { id } });
-    if (!existing) {
-      return res.status(404).json({ error: 'User not found' });
+    const managed = await findManagedUser(id, req.user.tenantId);
+    if (managed.error) {
+      return res.status(managed.status).json({ error: managed.error, code: managed.code });
     }
+    const existing = managed.user;
 
     const suppliedPin = req.body.pin;
     const newPin = suppliedPin || String(crypto.randomInt(0, 10 ** MAX_PIN_LENGTH)).padStart(MAX_PIN_LENGTH, '0');
@@ -660,8 +695,8 @@ router.post('/:id/pin', authenticateToken, requireRole('ADMIN'), async (req, res
  */
 router.post('/:id/zra-sync', authenticateToken, requireRole('ADMIN'), async (req, res) => {
   try {
-    const user = await prisma.user.findUnique({
-      where: { id: req.params.id },
+    const user = await prisma.user.findFirst({
+      where: { id: req.params.id, ...memberOfTenant(req.user.tenantId) },
       include: { branch: { select: { bhfId: true } } },
     });
     if (!user) {

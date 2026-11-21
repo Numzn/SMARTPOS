@@ -1,0 +1,86 @@
+'use strict';
+
+/**
+ * /api/public — unauthenticated endpoints: customer self-registration and the
+ * administrator-invitation landing/accept calls. Everything here is rate
+ * limited, returns generic messages (no account/company enumeration), and is
+ * never cached. Self-registration only records an application: it creates no
+ * user, no tenant and no credentials.
+ */
+const express = require('express');
+const rateLimit = require('express-rate-limit');
+const svc = require('../services/platformService');
+
+const DEFAULT_LIMITS = {
+  register: { windowMs: 60 * 60 * 1000, max: 5 },
+  inviteRead: { windowMs: 15 * 60 * 1000, max: 40 },
+  inviteAccept: { windowMs: 15 * 60 * 1000, max: 10 },
+};
+
+function limiter({ windowMs, max }) {
+  return rateLimit({
+    windowMs,
+    max,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many requests. Please try again later.', code: 'RATE_LIMITED' },
+  });
+}
+
+function buildPublicRouter(limits = DEFAULT_LIMITS) {
+  const router = express.Router();
+
+  router.use((req, res, next) => {
+    res.set({
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    next();
+  });
+
+  const fail = (res, error) => {
+    if (error instanceof svc.PlatformError) {
+      return res.status(error.status).json({ error: error.message, code: error.code, details: error.details });
+    }
+    console.error('Public route error:', error);
+    return res.status(500).json({ error: 'Something went wrong.', code: 'INTERNAL_ERROR' });
+  };
+
+  router.post('/registrations', limiter(limits.register), async (req, res) => {
+    try {
+      const body = req.body || {};
+      // Honeypot: real people never fill the hidden "website" field. Behave
+      // exactly as if it succeeded so a bot learns nothing.
+      if (typeof body.website === 'string' && body.website.trim() !== '') {
+        return res.status(202).json({ message: 'Thank you. Your registration has been received.' });
+      }
+      await svc.submitRegistration(body, { source: 'SELF_SERVICE', ip: req.ip, actor: null, req });
+      return res.status(202).json({ message: 'Thank you. Your registration has been received and will be reviewed by NUMZ.' });
+    } catch (error) {
+      return fail(res, error);
+    }
+  });
+
+  router.get('/invitations/:token', limiter(limits.inviteRead), async (req, res) => {
+    try {
+      return res.json(await svc.getInvitationInfo(req.params.token));
+    } catch (error) {
+      return fail(res, error);
+    }
+  });
+
+  router.post('/invitations/:token/accept', limiter(limits.inviteAccept), async (req, res) => {
+    try {
+      const { name, password } = req.body || {};
+      return res.json(await svc.acceptInvitation(req.params.token, { name, password }, req));
+    } catch (error) {
+      return fail(res, error);
+    }
+  });
+
+  return router;
+}
+
+module.exports = buildPublicRouter();
+module.exports.buildPublicRouter = buildPublicRouter;

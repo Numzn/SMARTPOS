@@ -77,6 +77,27 @@ export const AuthProvider = ({ children }) => {
     };
   }, [token]);
 
+  // A business request was refused because this person's company is suspended or
+  // has no usable workspace: refresh the profile so the app shows the reason.
+  useEffect(() => {
+    if (!token) return undefined;
+    let busy = false;
+    const onBlocked = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const response = await api.get('/users/profile', { timeoutMs: PROFILE_TIMEOUT_MS });
+        setUser(response.data);
+      } catch {
+        /* a 401 is handled by the api client; anything else leaves the screen as it was */
+      } finally {
+        busy = false;
+      }
+    };
+    window.addEventListener('smartpos:workspace-blocked', onBlocked);
+    return () => window.removeEventListener('smartpos:workspace-blocked', onBlocked);
+  }, [token]);
+
   // While the saved session (or a kept token with no user) is waiting on the
   // server, re-validate as soon as it answers. A 401 then signs out as usual.
   useEffect(() => {

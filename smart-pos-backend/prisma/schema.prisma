@@ -62,6 +62,11 @@ model User {
   zraSyncError    String?
   zraSyncResponse Json?
 
+  // Platform Owner / customer (tenant) layer. The same global identity can be
+  // a member of several customer workspaces and/or hold platform access.
+  tenantMemberships TenantMembership[]
+  platformAccess    PlatformAccess?
+
   @@map("users")
 }
 
@@ -2059,4 +2064,173 @@ model SupplierReturnItem {
   @@index([productId])
   @@index([batchId])
   @@map("supplier_return_items")
+}
+
+
+// ---------------------------------------------------------------------------
+// Platform Owner / customer (tenant) management.
+//
+// There is deliberately NO second user table: a person is one global `User`
+// (email unique). `TenantMembership` links that identity to a customer
+// workspace, `PlatformAccess` links it to NUMZ platform administration.
+// ---------------------------------------------------------------------------
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum RegistrationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum RegistrationSource {
+  SELF_SERVICE
+  MANUAL
+}
+
+enum MembershipRole {
+  TENANT_ADMIN
+  MEMBER
+}
+
+enum PlatformRole {
+  PLATFORM_OWNER
+}
+
+// A customer company. `isLegacyDataOwner` marks the single tenant that owns
+// all pre-existing, not-yet-tenant-keyed business data (products, sales,
+// inventory ...). Until business data is tenant-keyed, only that tenant may
+// use business routes (see middleware/auth.js). A partial unique index in the
+// migration guarantees at most one such tenant.
+model Tenant {
+  id                String       @id @default(cuid())
+  slug              String       @unique
+  legalName         String
+  tradingName       String
+  tpin              String?
+  country           String       @default("ZM")
+  address           String?
+  contactName       String
+  contactEmail      String
+  contactPhone      String?
+  status            TenantStatus @default(ACTIVE)
+  suspendedAt       DateTime?
+  suspendedReason   String?
+  isLegacyDataOwner Boolean      @default(false)
+  // One tenant per approved registration: the unique key that makes
+  // provisioning safe to retry.
+  registrationId    String?      @unique
+  createdById       String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  registration CustomerRegistration? @relation("RegistrationTenant", fields: [registrationId], references: [id])
+  memberships  TenantMembership[]
+  invitations  AdminInvitation[]
+
+  @@index([status])
+  @@map("tenants")
+}
+
+model CustomerRegistration {
+  id              String             @id @default(cuid())
+  source          RegistrationSource
+  status          RegistrationStatus @default(PENDING)
+  legalName       String
+  tradingName     String
+  tpin            String?
+  country         String             @default("ZM")
+  address         String?
+  contactName     String
+  contactEmail    String
+  contactPhone    String?
+  // The person who will become the first company administrator.
+  adminName       String
+  adminEmail      String
+  notes           String?
+  submittedIp     String?
+  reviewedById    String?
+  reviewedAt      DateTime?
+  rejectionReason String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  tenant Tenant? @relation("RegistrationTenant")
+
+  @@index([status, createdAt])
+  @@index([contactEmail])
+  @@index([adminEmail])
+  @@map("customer_registrations")
+}
+
+model TenantMembership {
+  id        String         @id @default(cuid())
+  userId    String
+  tenantId  String
+  role      MembershipRole @default(MEMBER)
+  isActive  Boolean        @default(true)
+  createdAt DateTime       @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, tenantId])
+  @@index([tenantId])
+  @@map("tenant_memberships")
+}
+
+// Single-use, expiring invitation for a company administrator. Only the
+// SHA-256 of the random token is stored; the token itself is shown once.
+model AdminInvitation {
+  id             String    @id @default(cuid())
+  tenantId       String
+  email          String
+  tokenHash      String    @unique
+  expiresAt      DateTime
+  usedAt         DateTime?
+  revokedAt      DateTime?
+  acceptedUserId String?
+  createdById    String?
+  createdAt      DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, email])
+  @@map("admin_invitations")
+}
+
+// NUMZ platform administration, kept separate from customer administration.
+model PlatformAccess {
+  id        String       @id @default(cuid())
+  userId    String       @unique
+  role      PlatformRole @default(PLATFORM_OWNER)
+  isActive  Boolean      @default(true)
+  createdAt DateTime     @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("platform_access")
+}
+
+// Platform-level audit trail, separate from the customer-facing AuditLog.
+model PlatformAuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actorEmail String?
+  action     String
+  targetType String?
+  targetId   String?
+  tenantId   String?
+  metadata   Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([tenantId, createdAt])
+  @@index([action])
+  @@map("platform_audit_logs")
 }

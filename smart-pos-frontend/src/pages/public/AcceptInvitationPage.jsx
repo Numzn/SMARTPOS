@@ -1,0 +1,126 @@
+import React, { useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { CheckCircle2 } from 'lucide-react';
+import PublicShell from './PublicShell';
+import { TextField } from '../../components/ui/Field';
+import { publicApi, readError } from '../../lib/platformApi';
+
+/**
+ * Landing page for an administrator invitation link. The token never appears
+ * anywhere except this URL's path and the two API calls below; the page asks
+ * browsers not to send it onward as a referrer.
+ */
+const AcceptInvitationPage = () => {
+  const { token } = useParams();
+  const [info, setInfo] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [fields, setFields] = useState({});
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(null);
+
+  useEffect(() => {
+    const meta = document.createElement('meta');
+    meta.name = 'referrer';
+    meta.content = 'no-referrer';
+    document.head.appendChild(meta);
+    return () => meta.remove();
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    publicApi
+      .invitation(token)
+      .then((d) => !cancelled && setInfo(d))
+      .catch((e) => !cancelled && setLoadError(readError(e, 'This invitation link is invalid or has expired.').message));
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setFields({});
+    if (!info.accountExists && password !== confirm) {
+      setFields({ confirm: 'The two passwords do not match.' });
+      return;
+    }
+    setBusy(true);
+    try {
+      const out = await publicApi.accept(token, info.accountExists ? { password } : { name, password });
+      setDone(out);
+    } catch (err) {
+      const r = readError(err);
+      setError(r.message);
+      setFields(r.fields);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (loadError) {
+    return (
+      <PublicShell title="Invitation unavailable">
+        <div className="panel panel-body text-sm text-gray-700" role="alert">{loadError}</div>
+      </PublicShell>
+    );
+  }
+  if (!info) {
+    return <PublicShell title="Checking your invitation…"><p className="text-sm text-gray-500" role="status">One moment…</p></PublicShell>;
+  }
+  if (done) {
+    return (
+      <PublicShell title="You are all set">
+        <div className="panel panel-body space-y-3" role="status">
+          <div className="flex items-center gap-2 text-emerald-800 font-medium">
+            <CheckCircle2 className="w-5 h-5" aria-hidden="true" /> {done.company}
+          </div>
+          <p className="text-sm text-gray-700">
+            {done.newAccount ? 'Your administrator account is ready.' : 'Your existing account now also administers this company.'}
+          </p>
+          <p className="text-sm text-gray-700">
+            Your company’s workspace is not available yet; NUMZ will let you know when you can sign in and start setting up.
+          </p>
+          <Link to="/login" className="btn btn-primary">Go to sign in</Link>
+        </div>
+      </PublicShell>
+    );
+  }
+
+  return (
+    <PublicShell
+      title={`Set up ${info.company}`}
+      subtitle={info.accountExists ? `Confirm it is you to become an administrator as ${info.email}.` : `Choose how you will sign in as ${info.email}.`}
+    >
+      <form onSubmit={submit} className="panel panel-body space-y-4" noValidate>
+        {error && <div className="p-3 text-sm border border-red-200 bg-red-50 text-red-800 rounded" role="alert">{error}</div>}
+        {info.accountExists ? (
+          <>
+            <p className="text-sm text-gray-700">You already have a SmartPOS account with this email. Enter its current password. Nothing about that account changes except that you also become an administrator of {info.company}.</p>
+            <TextField label="Your current password" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} error={fields.password} autoComplete="current-password" />
+          </>
+        ) : (
+          <>
+            <TextField label="Your full name" required value={name} onChange={(e) => setName(e.target.value)} error={fields.name} autoComplete="name" />
+            <TextField
+              label="Choose a password" type="password" required value={password} onChange={(e) => setPassword(e.target.value)}
+              error={fields.password} autoComplete="new-password"
+              hint="At least 10 characters. A few random words works well. Pasting from a password manager is fine."
+            />
+            <TextField label="Repeat the password" type="password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} error={fields.confirm} autoComplete="new-password" />
+          </>
+        )}
+        <button type="submit" className="btn btn-primary w-full py-2" disabled={busy}>
+          {busy ? 'Please wait…' : info.accountExists ? 'Confirm and become administrator' : 'Create my account'}
+        </button>
+        <p className="text-xs text-gray-500">This link works once and expires {new Date(info.expiresAt).toLocaleDateString()}.</p>
+      </form>
+    </PublicShell>
+  );
+};
+
+export default AcceptInvitationPage;

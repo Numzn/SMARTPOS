@@ -1,6 +1,7 @@
 import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import WorkspaceBlocked from './WorkspaceBlocked';
 
 // requiredRole / requiredPermission accept either a single string (must
 // match) or an array (any-of) — the array form is what closes the
@@ -23,6 +24,16 @@ const ProtectedRoute = ({ children, requiredRole = null, requiredPermission = nu
 
   if (!isAuthenticated) {
     return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  // NUMZ platform owners have no customer workspace: send them to their own area.
+  if (user?.platform) return <Navigate to="/platform" replace />;
+
+  // The server refuses every business request when this person's company is
+  // suspended or its workspace is unavailable; explain it instead of showing a
+  // POS whose every call fails.
+  if (user?.workspace && user.workspace.ok === false) {
+    return <WorkspaceBlocked workspace={user.workspace} tenant={user.tenant} />;
   }
 
   const roles = toArray(requiredRole);

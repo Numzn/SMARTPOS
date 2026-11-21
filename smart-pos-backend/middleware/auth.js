@@ -2,6 +2,7 @@ const jwt = require('jsonwebtoken');
 const prisma = require('../lib/prisma');
 const auditService = require('../services/auditService');
 const { DEFAULT_PERMISSIONS, getEffectivePermissions } = require('../lib/permissions');
+const { evaluateTenantAccess } = require('../lib/tenancy');
 
 const DEFAULT_BRANCH = 'main';
 
@@ -95,9 +96,19 @@ setInterval(() => {
 }, 60 * 60 * 1000);
 
 /**
- * Enhanced JWT authentication middleware with session validation
+ * Enhanced JWT authentication middleware with session validation.
+ *
+ * Two flavours share one implementation:
+ *  - authenticateToken   — the default for every business route. After the
+ *    identity checks it enforces TENANT ACCESS (see lib/tenancy.js): the user
+ *    must have an active membership in an ACTIVE tenant that is allowed to use
+ *    business data. This is the central backend isolation gate.
+ *  - authenticateAccount — identity only, no tenant gate. Used where a person
+ *    must still be able to act as themselves while their workspace is
+ *    suspended or unavailable (own profile, logout, password change) and by
+ *    the platform-owner namespace, which has no tenant at all.
  */
-const authenticateToken = async (req, res, next) => {
+const buildAuthenticator = (enforceTenant) => async (req, res, next) => {
   try {
     const authHeader = req.headers['authorization'];
     const token = authHeader && authHeader.split(' ')[1];
@@ -115,7 +126,22 @@ const authenticateToken = async (req, res, next) => {
     // Validate user still exists and is active
     const user = await prisma.user.findUnique({
       where: { id: decoded.userId },
-      select: { id: true, email: true, role: true, isActive: true, branchId: true }
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        isActive: true,
+        branchId: true,
+        tenantMemberships: {
+          where: { isActive: true },
+          select: {
+            role: true,
+            isActive: true,
+            createdAt: true,
+            tenant: { select: { id: true, slug: true, status: true, isLegacyDataOwner: true } },
+          },
+        },
+      }
     });
 
     if (!user || !user.isActive) {
@@ -133,6 +159,33 @@ const authenticateToken = async (req, res, next) => {
       });
     }
 
+    // Tenant gate: re-read from the database on every request, so a
+    // suspension or membership removal takes effect on the very next call.
+    let tenantContext = {};
+    if (enforceTenant) {
+      const requestedTenant = req.headers['x-tenant-id'];
+      const decision = evaluateTenantAccess(
+        user.tenantMemberships,
+        typeof requestedTenant === 'string' && requestedTenant ? requestedTenant : undefined
+      );
+      if (!decision.ok) {
+        auditService.safeLog(auditService.eventTypes.UNAUTHORIZED_ACCESS, {
+          userId: user.id,
+          ipAddress: req.ip,
+          userAgent: req.headers['user-agent'],
+          description: `Tenant access refused (${decision.code})`,
+          action: `${req.method} ${req.originalUrl}`,
+          success: false,
+        });
+        return res.status(decision.status).json({ error: decision.error, code: decision.code });
+      }
+      tenantContext = {
+        tenantId: decision.tenantId,
+        tenantRole: decision.tenantRole,
+        tenantSlug: decision.tenant.slug,
+      };
+    }
+
     // Add user info and permissions to request. Always resolved fresh from
     // the RolePermission table (not the JWT's embedded snapshot) so a
     // permission change via PUT /api/settings/roles/:role takes effect on
@@ -144,6 +197,7 @@ const authenticateToken = async (req, res, next) => {
       role: user.role,
       branchId: user.branchId || DEFAULT_BRANCH,
       permissions: await getEffectivePermissions(user.role),
+      ...tenantContext,
     };
 
     next();
@@ -176,6 +230,9 @@ const authenticateToken = async (req, res, next) => {
     });
   }
 };
+
+const authenticateToken = buildAuthenticator(true);
+const authenticateAccount = buildAuthenticator(false);
 
 /**
  * Fire-and-forget PERMISSION_DENIED audit entry for a blocked request.
@@ -339,6 +396,7 @@ const optionalAuth = async (req, res, next) => {
 
 module.exports = {
   authenticateToken,
+  authenticateAccount,
   requireRole,
   requirePermission,
   requireAllPermissions,

@@ -28,6 +28,8 @@ const tillLockRoutes = require('./routes/tillLock');
 const tillApprovalRoutes = require('./routes/tillApprovals');
 const registerRoutes = require('./routes/registers'); // V1 register/till model
 const forecourtRoutes = require('./routes/forecourt'); // Forecourt module (fuel-station attendant clearing)
+const platformRoutes = require('./routes/platform'); // NUMZ platform owner administration
+const publicRoutes = require('./routes/public'); // customer self-registration + admin invitations
 const auditService = require('./services/auditService');
 
 dotenv.config();
@@ -67,6 +69,8 @@ app.use('/api/till', tillLockRoutes);
 app.use('/api/till', tillApprovalRoutes);
 app.use('/api/registers', registerRoutes);
 app.use('/api/forecourt', forecourtRoutes);
+app.use('/api/platform', platformRoutes);
+app.use('/api/public', publicRoutes);
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
