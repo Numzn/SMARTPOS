@@ -24,6 +24,8 @@ export const platformApi = {
   approve: (id) => data(api.post(`/platform/registrations/${id}/approve`, {})),
   reject: (id, reason) => data(api.post(`/platform/registrations/${id}/reject`, { reason })),
   audit: (params) => data(api.get(`/platform/audit${qs(params)}`)),
+  emails: (params) => data(api.get(`/platform/emails${qs(params)}`)),
+  resendEmail: (id) => data(api.post(`/platform/emails/${id}/resend`, {})),
 };
 
 /** Unauthenticated: customer self-registration and invitation acceptance. */

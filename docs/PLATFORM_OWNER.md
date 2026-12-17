@@ -34,7 +34,13 @@ node scripts/create-platform-owner.js --email you@numz.example --existing
 
 Sign in at the normal `/login`; platform owners are sent to `/platform`.
 
-Invitations are delivered **manually** in V1: approving (or adding) a customer shows the one-time link once; copy it and send it to the administrator. Only a hash is stored, so a lost link cannot be re-shown; use *Send new invitation* (it cancels the old one). No email transport is configured in this system.
+**Invitation email (when `EMAIL_ENABLED=true`).** Approving a registration queues one invitation email to the administrator's address. The worker creates the link and sends it, usually within seconds. The link works once and expires after 72 hours. Nothing is emailed when a customer is added manually, and approval shows no link in this mode.
+- Failed sends are retried (1, 5 and 30 minutes), then shown under **Emails**, where the platform owner can resend them. A resend creates a fresh link; the old one is revoked.
+- Email is **off by default**. With it off, approval shows the one-time link exactly as before, so the manual path always works.
+- Settings are read from the environment (`EMAIL_ENABLED`, `PUBLIC_APP_URL`, `EMAIL_PROVIDER`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_TLS_SERVERNAME`, `EMAIL_USER`, `EMAIL_PASSWORD`, `EMAIL_FROM`, `EMAIL_FROM_NAME`, `EMAIL_TIMEOUT_MS`). `EMAIL_PROVIDER=log` prints to the console for development; links appear there only with `EMAIL_LOG_LINKS=true`.
+- Mail goes through the NumzLab gateway relay. Click and open tracking must be **off** for the sending account, because tracking rewrites links and would hand the one-time link to a third party.
+
+**Manual invitations** still work in every mode: approving (or adding) a customer with email off shows the one-time link once; copy it and send it to the administrator. Only a hash is stored, so a lost link cannot be re-shown; use *Send new invitation* (it cancels the old one). No email transport is configured in this system.
 
 ## API
 
@@ -80,4 +86,4 @@ Migration `20261122090000_platform_owner_tenancy` is additive (new enums, tables
 
 ## Known gaps
 
-See "Outstanding risks" in the implementation report; the headline ones are: new customers cannot trade yet; public product/category reads (`optionalAuth`, `/products/search/:q`) are unauthenticated by design and sit outside the gate; no email delivery; roles and permissions are global; rate limiting uses `req.ip` and the backend has no `trust proxy` setting.
+See "Outstanding risks" in the implementation report; the headline ones are: new customers cannot trade yet; public product/category reads (`optionalAuth`, `/products/search/:q`) are unauthenticated by design and sit outside the gate; invitation email is off until live delivery is verified (see above); roles and permissions are global; rate limiting uses `req.ip` and the backend has no `trust proxy` setting.

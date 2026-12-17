@@ -72,8 +72,8 @@ describe('invitation tokens', () => {
     expect(hashToken(t)).toMatch(/^[0-9a-f]{64}$/);
     expect(hashToken(t)).not.toContain(t);
   });
-  it('expire after 7 days', () => {
-    expect(INVITE_TTL_MS).toBe(7 * 24 * 60 * 60 * 1000);
+  it('expire after 72 hours', () => {
+    expect(INVITE_TTL_MS).toBe(72 * 60 * 60 * 1000);
   });
 });
 

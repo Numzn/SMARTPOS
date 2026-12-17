@@ -11,5 +11,10 @@ export const ACTION_LABELS = {
   TENANT_REACTIVATED: 'Customer reactivated',
   PLATFORM_ACCESS_DENIED: 'Platform access denied',
   PLATFORM_OWNER_GRANTED: 'Platform owner created',
+  EMAIL_QUEUED: 'Invitation email queued',
+  EMAIL_SENT: 'Invitation email sent',
+  EMAIL_FAILED: 'Invitation email failed',
+  EMAIL_CANCELLED: 'Invitation email cancelled',
+  EMAIL_RESENT: 'Invitation email resent',
 };
 export const actionLabel = (a) => ACTION_LABELS[a] || a;

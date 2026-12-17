@@ -64,7 +64,7 @@ export const AuthProvider = ({ children }) => {
             }
           } else {
             console.error('Auth check failed:', error);
-            logout();
+            endSession();
           }
         }
       }
@@ -112,7 +112,7 @@ export const AuthProvider = ({ children }) => {
         setOfflineSession(false);
         saveSession(response.data);
       } catch (error) {
-        if (error.kind !== 'network') logout();
+        if (error.kind !== 'network') endSession();
       } finally {
         revalidating.current = false;
       }
@@ -124,11 +124,12 @@ export const AuthProvider = ({ children }) => {
     });
   }, [token, loading, user, offlineSession]);
 
-  const login = async (email, password) => {
+  const login = async (email, password, otp) => {
     try {
       const response = await api.post('/users/login', {
         email,
-        password
+        password,
+        ...(otp ? { otp } : {})
       });
 
       const { token: newToken, user: userData } = response.data;
@@ -158,17 +159,35 @@ export const AuthProvider = ({ children }) => {
         message = 'The server could not complete the sign-in. Please try again, or contact your administrator if this continues.';
       }
 
+      // The password was right; the account also wants a code.
+      const code = error.response?.data?.code;
+      if (code === 'MFA_REQUIRED') return { success: false, mfaRequired: true };
+
       console.error('Login error:', error.response?.data || error.message);
 
-      return { success: false, error: message };
+      return { success: false, mfaRequired: code === 'MFA_INVALID', error: message };
     }
   };
 
-  const logout = () => {
+  /** Forget the session on this device only. */
+  const endSession = () => {
     clearToken();
     setToken(null);
     setUser(null);
     setOfflineSession(false);
+  };
+
+  /** The user signing out: also tell the server, so the token stops working. */
+  const logout = () => {
+    // Best effort: offline sign-out still clears this device.
+    Promise.resolve(api.post?.('/users/logout')).catch(() => {});
+    endSession();
+  };
+
+  /** Use a replacement token the server issued (after a password change). */
+  const replaceToken = (newToken) => {
+    saveToken(newToken);
+    setToken(newToken);
   };
 
   const value = {
@@ -178,6 +197,7 @@ export const AuthProvider = ({ children }) => {
     offlineSession,
     login,
     logout,
+    replaceToken,
     isAuthenticated: !!user
   };
 

@@ -38,7 +38,9 @@ const PlatformCustomersPage = lazy(() => import('./pages/platform/PlatformCustom
 const PlatformCustomerDetailPage = lazy(() => import('./pages/platform/PlatformCustomerDetailPage'));
 const PlatformNewCustomerPage = lazy(() => import('./pages/platform/PlatformNewCustomerPage'));
 const PlatformRegistrationsPage = lazy(() => import('./pages/platform/PlatformRegistrationsPage'));
+const AccountPage = lazy(() => import('./pages/AccountPage'));
 const PlatformAuditPage = lazy(() => import('./pages/platform/PlatformAuditPage'));
+const PlatformEmailsPage = lazy(() => import('./pages/platform/PlatformEmailsPage'));
 const RegisterCustomerPage = lazy(() => import('./pages/public/RegisterCustomerPage'));
 const AcceptInvitationPage = lazy(() => import('./pages/public/AcceptInvitationPage'));
 
@@ -91,6 +93,8 @@ function App() {
               <Route path="customers/:id" element={<PlatformCustomerDetailPage />} />
               <Route path="registrations" element={<PlatformRegistrationsPage />} />
               <Route path="audit" element={<PlatformAuditPage />} />
+              <Route path="emails" element={<PlatformEmailsPage />} />
+              <Route path="account" element={<AccountPage />} />
             </Route>
 
             {/* Protected Routes */}
@@ -103,6 +107,7 @@ function App() {
               }
             >
               <Route index element={<HomeRedirect />} />
+              <Route path="account" element={<AccountPage />} />
               <Route
                 path="dashboard"
                 element={

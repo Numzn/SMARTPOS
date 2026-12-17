@@ -19,7 +19,9 @@ const bcrypt = require('bcryptjs');
 const prisma = require('../lib/prisma');
 const platformAudit = require('./platformAudit');
 const { ACTIONS } = platformAudit;
-const { INVITE_TTL_MS, generateInviteToken, hashToken, isWellFormedToken } = require('../lib/platformTokens');
+const { hashToken, isWellFormedToken } = require('../lib/platformTokens');
+const { createInvitation } = require('../lib/invitations');
+const emailOutbox = require('./emailOutbox');
 const { checkPassword } = require('../lib/passwordPolicy');
 
 class PlatformError extends Error {
@@ -147,29 +149,7 @@ async function submitRegistration(input, { source, ip, actor, req } = {}) {
   });
 }
 
-async function createInvitation(tx, { tenantId, email, createdById }) {
-  const now = new Date();
-  // At most one live invitation per tenant + email: issuing a new one revokes
-  // any earlier unused link.
-  await tx.adminInvitation.updateMany({
-    where: { tenantId, email, usedAt: null, revokedAt: null },
-    data: { revokedAt: now },
-  });
-  const token = generateInviteToken();
-  const record = await tx.adminInvitation.create({
-    data: {
-      tenantId,
-      email,
-      tokenHash: hashToken(token),
-      expiresAt: new Date(now.getTime() + INVITE_TTL_MS),
-      createdById: createdById || null,
-    },
-  });
-  return { record, token };
-}
-
-/** Approve inside an existing transaction. Idempotent. */
-async function approveInTx(tx, registrationId, actor, req) {
+async function approveInTx(tx, registrationId, actor, req, { emailInvite = false } = {}) {
   const claimed = await tx.customerRegistration.updateMany({
     where: { id: registrationId, status: 'PENDING' },
     data: { status: 'APPROVED', reviewedById: actor.id, reviewedAt: new Date() },
@@ -209,11 +189,12 @@ async function approveInTx(tx, registrationId, actor, req) {
       createdById: actor.id,
     },
   });
-  const { record, token } = await createInvitation(tx, {
-    tenantId: tenant.id,
-    email: registration.adminEmail,
-    createdById: actor.id,
-  });
+  // Email on: the invitation (and its token) is created when the email is sent.
+  // Email off, or a manual customer: the link is created now for manual delivery.
+  const queueEmail = emailInvite && emailOutbox.isEnabled();
+  const issued = queueEmail
+    ? null
+    : await createInvitation(tx, { tenantId: tenant.id, email: registration.adminEmail, createdById: actor.id });
 
   await platformAudit.record(tx, {
     actor,
@@ -232,21 +213,42 @@ async function approveInTx(tx, registrationId, actor, req) {
     metadata: { slug, firstBranchCreated: false },
     req,
   });
-  await platformAudit.record(tx, {
-    actor,
-    action: ACTIONS.INVITATION_ISSUED,
-    targetType: 'INVITATION',
-    targetId: record.id,
-    tenantId: tenant.id,
-    metadata: { email: record.email, expiresAt: record.expiresAt },
-    req,
-  });
+  if (issued) {
+    await platformAudit.record(tx, {
+      actor,
+      action: ACTIONS.INVITATION_ISSUED,
+      targetType: 'INVITATION',
+      targetId: issued.record.id,
+      tenantId: tenant.id,
+      metadata: { email: issued.record.email, expiresAt: issued.record.expiresAt },
+      req,
+    });
+  }
+  if (queueEmail) {
+    await emailOutbox.enqueueInvitation(tx, {
+      tenantId: tenant.id,
+      registrationId: registration.id,
+      recipientEmail: registration.adminEmail,
+    });
+    await platformAudit.record(tx, {
+      actor,
+      action: ACTIONS.EMAIL_QUEUED,
+      targetType: 'REGISTRATION',
+      targetId: registration.id,
+      tenantId: tenant.id,
+      metadata: { kind: 'INVITATION' },
+      req,
+    });
+  }
 
   return {
     tenant,
     registration,
     created: true,
-    invitation: { id: record.id, email: record.email, expiresAt: record.expiresAt, token },
+    emailQueued: queueEmail,
+    invitation: issued
+      ? { id: issued.record.id, email: issued.record.email, expiresAt: issued.record.expiresAt, token: issued.token }
+      : null,
   };
 }
 
@@ -264,7 +266,9 @@ async function withProvisioningRetry(fn) {
 
 async function approveRegistration(registrationId, platformUser, req) {
   const actor = actorOf(platformUser);
-  return withProvisioningRetry((tx) => approveInTx(tx, registrationId, actor, req));
+  const out = await withProvisioningRetry((tx) => approveInTx(tx, registrationId, actor, req, { emailInvite: true }));
+  if (out.emailQueued) emailOutbox.kick();
+  return out;
 }
 
 async function createManualCustomer(input, platformUser, { approveNow = true, req } = {}) {
@@ -731,6 +735,73 @@ async function listAudit(query = {}) {
   return { total, page, pageSize, items };
 }
 
+// ---- Platform email queue (failed emails, resend) ----
+
+const EMAIL_LIST_LIMIT = 100;
+
+function publicEmail(row) {
+  return {
+    id: row.id,
+    kind: row.kind,
+    status: row.status,
+    recipientEmail: row.recipientEmail,
+    attempts: row.attempts,
+    lastError: row.lastError,
+    nextAttemptAt: row.nextAttemptAt,
+    sentAt: row.sentAt,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    tenant: row.tenant ? { id: row.tenant.id, tradingName: row.tenant.tradingName } : null,
+  };
+}
+
+async function listEmails(query = {}) {
+  const where = {};
+  if (emailOutbox.STATUSES.includes(query.status)) where.status = query.status;
+  if (query.tenantId) where.tenantId = String(query.tenantId);
+  const [rows, groups] = await Promise.all([
+    prisma.emailOutbox.findMany({
+      where,
+      orderBy: { updatedAt: 'desc' },
+      take: EMAIL_LIST_LIMIT,
+      include: { tenant: { select: { id: true, tradingName: true } } },
+    }),
+    prisma.emailOutbox.groupBy({ by: ['status'], _count: { _all: true } }),
+  ]);
+  const counts = Object.fromEntries(emailOutbox.STATUSES.map((status) => [status, 0]));
+  for (const group of groups) counts[group.status] = group._count._all;
+  return { emails: rows.map(publicEmail), counts };
+}
+
+// Only a failed email can be resent. It goes back into the queue with a fresh
+// attempt count, and its invitation is created again at send time.
+async function resendEmail(emailId, platformUser, req) {
+  const actor = actorOf(platformUser);
+  const result = await prisma.$transaction(async (tx) => {
+    const row = await tx.emailOutbox.findUnique({ where: { id: emailId } });
+    if (!row) throw new PlatformError(404, 'EMAIL_NOT_FOUND', 'Email not found.');
+    if (row.status !== 'FAILED') {
+      throw new PlatformError(409, 'EMAIL_NOT_RESENDABLE', 'Only a failed email can be resent.');
+    }
+    await tx.emailOutbox.update({
+      where: { id: row.id },
+      data: { status: 'PENDING', attempts: 0, nextAttemptAt: new Date(), lastError: null },
+    });
+    await platformAudit.record(tx, {
+      actor,
+      action: ACTIONS.EMAIL_RESENT,
+      targetType: 'EMAIL',
+      targetId: row.id,
+      tenantId: row.tenantId,
+      metadata: { kind: row.kind },
+      req,
+    });
+    return row;
+  });
+  emailOutbox.kick();
+  return { id: result.id, status: 'PENDING' };
+}
+
 module.exports = {
   PlatformError,
   validateRegistration,
@@ -752,4 +823,6 @@ module.exports = {
   getRegistration,
   overview,
   listAudit,
+  listEmails,
+  resendEmail,
 };

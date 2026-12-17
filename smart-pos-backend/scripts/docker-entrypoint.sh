@@ -22,8 +22,12 @@ if (!url) { console.error('DATABASE_URL missing'); process.exit(1); }
 echo "[entrypoint] generating prisma client..."
 npx prisma generate
 
-echo "[entrypoint] applying prisma migrations..."
-npx prisma migrate deploy
+# docker-compose runs migrations in the separate `migrate` step, as the database
+# owner; set SKIP_MIGRATIONS=true there because this account cannot alter tables.
+if [ "${SKIP_MIGRATIONS:-false}" != "true" ]; then
+  echo "[entrypoint] applying prisma migrations..."
+  npx prisma migrate deploy
+fi
 
 node -e "require('./lib/ensureBusinessProfile').ensureDefaultBusinessProfile().then(() => process.exit(0)).catch((e) => { console.warn('[entrypoint] business profile:', e.message); process.exit(0); });"
 

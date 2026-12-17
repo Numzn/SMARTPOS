@@ -23,6 +23,7 @@ RUN npm run build
 
 FROM nginx:1.27-alpine AS runtime
 COPY smart-pos-frontend/nginx.conf /etc/nginx/conf.d/default.conf
+COPY smart-pos-frontend/security-headers.conf /etc/nginx/security-headers.conf
 COPY --from=builder /app/smart-pos-frontend/dist /usr/share/nginx/html
 
 EXPOSE 80

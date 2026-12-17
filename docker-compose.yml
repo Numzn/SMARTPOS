@@ -60,6 +60,25 @@ services:
       timeout: 3s
       retries: 5
 
+  # One-off step before the backend starts: apply migrations and set up the
+  # restricted role, as the database owner. The backend never holds that password.
+  migrate:
+    build:
+      context: .
+      dockerfile: smart-pos-backend/Dockerfile
+    image: smartpos-backend
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["sh", "-c"]
+    command: ["npx prisma migrate deploy && node scripts/setup-app-db-role.js"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-smartpos}:${POSTGRES_PASSWORD:-smartpos_dev_change_me}@postgres:5432/${POSTGRES_DB:-smartpos}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+    volumes:
+      - ./smart-pos-backend:/app/smart-pos-backend
+
   backend:
     build:
       context: .
@@ -71,11 +90,26 @@ services:
         condition: service_healthy
       mock-vsdc:
         condition: service_started
+      migrate:
+        condition: service_completed_successfully
     environment:
       NODE_ENV: production
       PORT: 4000
-      DATABASE_URL: postgresql://${POSTGRES_USER:-smartpos}:${POSTGRES_PASSWORD:-smartpos_dev_change_me}@postgres:5432/${POSTGRES_DB:-smartpos}
+      # The app signs in as a restricted role (rows only, no schema changes).
+      DATABASE_URL: postgresql://smartpos_app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-smartpos}
+      SKIP_MIGRATIONS: "true"
       JWT_SECRET: "${JWT_SECRET:?JWT_SECRET must be set in .env (generate one with: openssl rand -hex 32)}"
+      EMAIL_ENABLED: "${EMAIL_ENABLED:-false}"
+      PUBLIC_APP_URL: "${PUBLIC_APP_URL:-}"
+      EMAIL_PROVIDER: "${EMAIL_PROVIDER:-smtp}"
+      EMAIL_HOST: "${EMAIL_HOST:-}"
+      EMAIL_PORT: "${EMAIL_PORT:-}"
+      EMAIL_TLS_SERVERNAME: "${EMAIL_TLS_SERVERNAME:-}"
+      EMAIL_USER: "${EMAIL_USER:-}"
+      EMAIL_PASSWORD: "${EMAIL_PASSWORD:-}"
+      EMAIL_FROM: "${EMAIL_FROM:-}"
+      EMAIL_FROM_NAME: "${EMAIL_FROM_NAME:-NUMZ POS}"
+      EMAIL_TIMEOUT_MS: "${EMAIL_TIMEOUT_MS:-30000}"
       VSDC_URL: ${VSDC_URL:-http://mock-vsdc:8090}
       VSDC_USERNAME: ${VSDC_USERNAME:-dev-user}
       VSDC_PASSWORD: ${VSDC_PASSWORD:-dev-password}

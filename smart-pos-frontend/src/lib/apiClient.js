@@ -74,8 +74,10 @@ function announceWorkspaceRefusal(status, data) {
   }
 }
 
-function handleUnauthorized(status, path) {
-  if (status === 401 && !String(path).includes('/login')) {
+function handleUnauthorized(status, path, sentToken) {
+  // A request sent with a token that has since been replaced (password change)
+  // says nothing about the current one.
+  if (status === 401 && sentToken === getRequestToken() && !String(path).includes('/login')) {
     clearToken();
     if (!window.location.pathname.includes('/login')) {
       window.location.href = '/login';
@@ -97,6 +99,7 @@ export async function apiFetch(path, options = {}) {
   // `timeoutMs` is ours, not fetch's: strip it and turn it into an abort signal.
   const { timeoutMs, ...fetchOptions } = options;
   let res;
+  const sentToken = getRequestToken();
   try {
     res = await fetch(url, {
       ...fetchOptions,
@@ -118,7 +121,7 @@ export async function apiFetch(path, options = {}) {
   }
 
   if (!res.ok) {
-    handleUnauthorized(res.status, path);
+    handleUnauthorized(res.status, path, sentToken);
     announceWorkspaceRefusal(res.status, data);
     throw new ApiError(data?.error || res.statusText || 'Request failed', res.status, data);
   }

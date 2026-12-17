@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const prisma = require('../lib/prisma');
-const { authenticateToken, requirePermission, optionalAuth } = require('../middleware/auth');
+const { authenticateToken, requirePermission } = require('../middleware/auth');
 const auditService = require('../services/auditService');
 const { resolveProductStock, DEFAULT_BRANCH } = require('../lib/productStockView');
 const { planProductImport, applyProductImport, exportProductsCsv } = require('../lib/productImport');
@@ -79,7 +79,7 @@ async function registerAfterSave(productId) {
  * array either way. Callers that need server-side search can adopt it without
  * anything else changing.
  */
-router.get('/', optionalAuth, async (req, res) => {
+router.get('/', authenticateToken, async (req, res) => {
   try {
     const branchId = req.query.branchId || DEFAULT_BRANCH;
 
@@ -291,7 +291,7 @@ router.post('/bulk-register', authenticateToken, requirePermission('products:wri
 });
 
 // Get product by ID (public with optional auth)
-router.get('/:id', optionalAuth, async (req, res) => {
+router.get('/:id', authenticateToken, async (req, res) => {
   try {
     const branchId = req.query.branchId || DEFAULT_BRANCH;
 
@@ -864,7 +864,7 @@ router.delete('/:id', authenticateToken, requirePermission('products:delete'), a
 });
 
 // Search products
-router.get('/search/:query', async (req, res) => {
+router.get('/search/:query', authenticateToken, async (req, res) => {
   try {
     const { query } = req.params;
     

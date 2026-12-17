@@ -12,15 +12,18 @@ const rateLimit = require('express-rate-limit');
 const svc = require('../services/platformService');
 
 const DEFAULT_LIMITS = {
-  register: { windowMs: 60 * 60 * 1000, max: 5 },
+  register: { windowMs: 60 * 60 * 1000, max: 30 },
   inviteRead: { windowMs: 15 * 60 * 1000, max: 40 },
   inviteAccept: { windowMs: 15 * 60 * 1000, max: 10 },
 };
 
+// Invitation routes are keyed by address AND link, so one person retrying
+// does not use up the allowance of everyone behind the same gateway.
 function limiter({ windowMs, max }) {
   return rateLimit({
     windowMs,
     max,
+    keyGenerator: (req) => `${req.ip}|${req.params?.token || ''}`,
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: 'Too many requests. Please try again later.', code: 'RATE_LIMITED' },

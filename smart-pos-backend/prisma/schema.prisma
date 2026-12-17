@@ -67,6 +67,10 @@ model User {
   tenantMemberships TenantMembership[]
   platformAccess    PlatformAccess?
 
+  /// Bumped on password change, admin reset and deactivation: every token issued before stops working.
+  tokenVersion Int      @default(0)
+  mfa          UserMfa?
+
   @@map("users")
 }
 
@@ -2130,6 +2134,7 @@ model Tenant {
   registration CustomerRegistration? @relation("RegistrationTenant", fields: [registrationId], references: [id])
   memberships  TenantMembership[]
   invitations  AdminInvitation[]
+  emails       EmailOutbox[]
 
   @@index([status])
   @@map("tenants")
@@ -2202,6 +2207,44 @@ model AdminInvitation {
   @@map("admin_invitations")
 }
 
+enum EmailOutboxKind {
+  INVITATION
+}
+
+enum EmailOutboxStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+  CANCELLED
+}
+
+// Platform email queue. A row holds no secret: the invitation token is created
+// and mailed at send time, and only its hash is ever stored. dedupeKey makes a
+// second row for the same event impossible.
+model EmailOutbox {
+  id             String            @id @default(cuid())
+  kind           EmailOutboxKind
+  status         EmailOutboxStatus @default(PENDING)
+  tenantId       String
+  recipientEmail String
+  dedupeKey      String            @unique
+  attempts       Int               @default(0)
+  nextAttemptAt  DateTime          @default(now())
+  lockToken      String?
+  lockedUntil    DateTime?
+  sentAt         DateTime?
+  lastError      String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([status, nextAttemptAt])
+  @@index([tenantId, createdAt])
+  @@map("email_outbox")
+}
+
 // NUMZ platform administration, kept separate from customer administration.
 model PlatformAccess {
   id        String       @id @default(cuid())
@@ -2233,4 +2276,30 @@ model PlatformAuditLog {
   @@index([tenantId, createdAt])
   @@index([action])
   @@map("platform_audit_logs")
+}
+
+/// One signed-out token, kept until it would have expired anyway.
+model RevokedSession {
+  sid       String   @id
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([expiresAt])
+  @@map("revoked_sessions")
+}
+
+/// Second sign-in step (TOTP). The secret is encrypted; recovery codes are hashed.
+model UserMfa {
+  userId         String    @id
+  secretEnc      String
+  enabledAt      DateTime?
+  lastStep       Int       @default(0)
+  recoveryHashes String[]  @default([])
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_mfa")
 }

@@ -40,6 +40,9 @@ assertRequiredEnv();
 const app = express();
 
 // Middleware
+// Behind the gateway and the frontend's nginx: trust that many forwarding hops
+// so req.ip is the caller as the outermost trusted proxy saw it.
+app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS ?? 2));
 app.use(cors());
 app.use(express.json());
 
@@ -48,6 +51,7 @@ app.use('/api/products', productRoutes);
 app.use('/api/categories', categoryRoutes);
 app.use('/api/inventory', inventoryRoutes);
 app.use('/api/sales', saleRoutes);
+app.use('/api/users/mfa', require('./routes/mfa')); // before /users, whose /:id would match it
 app.use('/api/users', userRoutes);
 app.use('/api/zra', zraRoutes);
 app.use('/api/vsdc', vsdcRoutes);
@@ -91,6 +95,18 @@ app.use((err, req, res, next) => {
 app.use((req, res) => {
   res.status(404).json({ error: 'Route not found' });
 });
+
+// Platform email worker: runs only when EMAIL_ENABLED=true. A bad configuration
+// is reported at startup and the queued emails then fail visibly, not silently.
+const mailer = require('./lib/mailer');
+if (mailer.readConfig().enabled) {
+  try {
+    mailer.assertReady();
+  } catch (error) {
+    console.error(`[email] ${error.message}`);
+  }
+  require('./services/emailOutbox').startWorker();
+}
 
 const PORT = process.env.PORT || 4000;
 const HOST = process.env.HOST || '0.0.0.0';

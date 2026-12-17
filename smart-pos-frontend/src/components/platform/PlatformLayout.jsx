@@ -1,13 +1,15 @@
 import React, { Suspense } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, Building2, Inbox, ScrollText, LogOut, ShieldCheck } from 'lucide-react';
+import { LayoutDashboard, Building2, Inbox, Mail, ScrollText, LogOut, ShieldCheck, UserRound } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 
 const NAV = [
   { to: '/platform', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/platform/customers', label: 'Customers', icon: Building2 },
   { to: '/platform/registrations', label: 'Registrations', icon: Inbox },
+  { to: '/platform/emails', label: 'Emails', icon: Mail },
   { to: '/platform/audit', label: 'Audit log', icon: ScrollText },
+  { to: '/platform/account', label: 'My account', icon: UserRound },
 ];
 
 /**

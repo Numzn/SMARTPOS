@@ -1,15 +1,29 @@
 const rateLimit = require('express-rate-limit');
 
 /**
- * Login has no cost to an attacker today — this caps guesses per IP so
- * credential-stuffing/brute-force against a known email isn't unlimited.
+ * Sign-in limits. Behind the gateway many people can share one address, so the
+ * tight limit is per account and counts FAILED attempts only; a much looser
+ * one per address catches guessing spread across many accounts.
  */
-const loginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 10,
+const MESSAGE = { error: 'Too many login attempts. Try again in a few minutes.', code: 'RATE_LIMITED' };
+const WINDOW = 15 * 60 * 1000;
+
+const failedOnly = {
+  windowMs: WINDOW,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { error: 'Too many login attempts. Try again in a few minutes.', code: 'RATE_LIMITED' },
+  message: MESSAGE,
+  skipSuccessfulRequests: true,
+  // Asking for the second-step code is not a failed guess.
+  requestWasSuccessful: (req, res) => res.statusCode < 400 || res.locals.mfaPrompt === true,
+};
+
+const accountLimiter = rateLimit({
+  ...failedOnly,
+  max: 10,
+  keyGenerator: (req) => `${req.ip}|${String(req.body?.email || '').trim().toLowerCase()}`,
 });
 
-module.exports = { loginLimiter };
+const addressLimiter = rateLimit({ ...failedOnly, max: 300 });
+
+module.exports = { loginLimiter: [addressLimiter, accountLimiter] };

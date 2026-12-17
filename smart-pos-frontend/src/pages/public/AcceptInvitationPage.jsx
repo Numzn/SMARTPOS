@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { CheckCircle2 } from 'lucide-react';
 import PublicShell from './PublicShell';
+import DoAndDont from './DoAndDont';
 import { TextField } from '../../components/ui/Field';
 import { publicApi, readError } from '../../lib/platformApi';
 
@@ -113,6 +114,12 @@ const AcceptInvitationPage = () => {
             />
             <TextField label="Repeat the password" type="password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} error={fields.confirm} autoComplete="new-password" />
           </>
+        )}
+        {!info.accountExists && (
+          <DoAndDont
+            dos={['Choose a password only you know.', 'Keep it somewhere safe.']}
+            donts={['Don’t use your name or email in it.', 'Don’t share this link or your password.']}
+          />
         )}
         <button type="submit" className="btn btn-primary w-full py-2" disabled={busy}>
           {busy ? 'Please wait…' : info.accountExists ? 'Confirm and become administrator' : 'Create my account'}

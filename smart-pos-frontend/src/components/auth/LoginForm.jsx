@@ -4,7 +4,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useConnectivity } from '../../hooks/useConnectivity';
 import { API_ROOT } from '../../lib/apiClient';
 import { getHomeRouteForUser } from '../../lib/roleHome';
-import { Server, AlertCircle, Loader2 } from 'lucide-react';
+import { AlertCircle, Loader2 } from 'lucide-react';
 
 const API_DISPLAY = API_ROOT.replace(/^https?:\/\//, '');
 
@@ -12,10 +12,12 @@ const LoginForm = () => {
   const { login, isAuthenticated, user, loading } = useAuth();
   const navigate = useNavigate();
   const [formData, setFormData] = useState({
-    email: 'admin@smartpos.com',
+    email: '',
     password: '',
   });
   const [error, setError] = useState('');
+  const [needsCode, setNeedsCode] = useState(false);
+  const [otp, setOtp] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   // Live server reachability (lib/connectivity.js). The previous one-shot health
   // check left the form disabled until a page reload if the server was down at
@@ -37,11 +39,15 @@ const LoginForm = () => {
     setIsSubmitting(true);
     setError('');
 
-    const result = await login(formData.email, formData.password);
+    const result = await login(formData.email, formData.password, needsCode ? otp : undefined);
     if (result.success) {
       navigate(getHomeRouteForUser(result.user), { replace: true });
     } else {
-      setError(result.error);
+      if (result.mfaRequired) {
+        setNeedsCode(true);
+        setOtp('');
+      }
+      setError(result.error || '');
     }
     setIsSubmitting(false);
   };
@@ -82,7 +88,7 @@ const LoginForm = () => {
             </div>
           </div>
         </div>
-        <p className="text-[10px] text-gray-600">ZRA VSDC compliant · v2.0</p>
+        <p className="text-[10px] text-gray-600">v2.0</p>
       </div>
 
       <div className="flex-1 flex items-center justify-center p-6">
@@ -149,6 +155,25 @@ const LoginForm = () => {
                 />
               </div>
 
+              {needsCode && (
+                <div>
+                  <label htmlFor="otp" className="label-sys">
+                    Code from your authenticator app
+                  </label>
+                  <input
+                    id="otp"
+                    name="otp"
+                    autoComplete="one-time-code"
+                    autoFocus
+                    required
+                    value={otp}
+                    onChange={(e) => setOtp(e.target.value)}
+                    className="input-sys"
+                  />
+                  <p className="text-[11px] text-gray-500 mt-1">Lost your phone? Enter one of your recovery codes.</p>
+                </div>
+              )}
+
               <button type="submit" disabled={isSubmitting || apiStatus === 'offline'} className="btn-primary w-full py-2">
                 {isSubmitting ? (
                   <>
@@ -167,10 +192,6 @@ const LoginForm = () => {
             <Link to="/register" className="text-blue-700 hover:underline">Register your company</Link>
           </p>
 
-          <p className="mt-4 text-center text-[11px] text-gray-500 flex items-center justify-center gap-1">
-            <Server className="w-3 h-3" />
-            Default: admin@smartpos.com / admin123
-          </p>
         </div>
       </div>
     </div>

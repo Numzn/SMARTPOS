@@ -1,11 +1,11 @@
 const express = require('express');
 const router = express.Router();
 const prisma = require('../lib/prisma');
-const { authenticateToken, requirePermission, optionalAuth } = require('../middleware/auth');
+const { authenticateToken, requirePermission } = require('../middleware/auth');
 const auditService = require('../services/auditService');
 
 // Get all categories (public with optional auth)
-router.get('/', optionalAuth, async (req, res) => {
+router.get('/', authenticateToken, async (req, res) => {
   try {
     const categories = await prisma.category.findMany({
       include: {
@@ -32,7 +32,7 @@ router.get('/', optionalAuth, async (req, res) => {
 
 // Get category by ID
 // Get category by ID (public with optional auth)
-router.get('/:id', optionalAuth, async (req, res) => {
+router.get('/:id', authenticateToken, async (req, res) => {
   try {
     const category = await prisma.category.findUnique({
       where: { id: req.params.id },

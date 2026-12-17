@@ -21,9 +21,9 @@ describe('RegisterCustomerPage', () => {
   it('submits the company, uses the contact as administrator by default, and thanks the visitor without promising approval', async () => {
     register.mockResolvedValue({ message: 'ok' });
     setup();
-    fireEvent.change(screen.getByLabelText(/registered company name/i), { target: { value: 'Acme Trading Ltd' } });
-    fireEvent.change(screen.getByLabelText(/^full name/i), { target: { value: 'Chanda Mwansa' } });
-    fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: 'chanda@acme.zm' } });
+    fireEvent.change(screen.getByLabelText(/business name/i), { target: { value: 'Acme Trading Ltd' } });
+    fireEvent.change(screen.getByLabelText(/your full name/i), { target: { value: 'Chanda Mwansa' } });
+    fireEvent.change(screen.getByLabelText(/your email/i), { target: { value: 'chanda@acme.zm' } });
     fireEvent.click(screen.getByRole('button', { name: /submit registration/i }));
     await waitFor(() => expect(register).toHaveBeenCalled());
     const body = register.mock.calls[0][0];

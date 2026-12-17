@@ -1,7 +1,9 @@
 const express = require('express');
+const { revokeSession } = require('../lib/sessions');
+const { issueToken } = require('../lib/issueToken');
+const { enabledMfa, consumeCode } = require('../lib/mfa');
 const router = express.Router();
 const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const prisma = require('../lib/prisma');
 const { authenticateToken, authenticateAccount, requireRole, requirePermission, sessionManager } = require('../middleware/auth');
@@ -25,6 +27,12 @@ const safeAuditAuth = (userId, success, details) => {
     .then(() => auditService.logUserAuth(userId, success, details))
     .catch((err) => console.warn('[users] audit log skipped:', err.message));
 };
+
+/** Sessions an admin may see or end: people in their own company. */
+async function companyUserIds(tenantId) {
+  const members = await prisma.user.findMany({ where: memberOfTenant(tenantId), select: { id: true } });
+  return new Set(members.map((m) => m.id));
+}
 
 // Get all users (protected route - Admin only)
 router.get('/', authenticateToken, requireRole('ADMIN'), async (req, res) => {
@@ -223,30 +231,21 @@ router.post('/login', loginLimiter, async (req, res) => {
       return res.status(403).json({ error: account.workspace.message, code: account.workspace.code });
     }
 
-    // Generate JWT token with extended expiry for remember me. The token's
-    // embedded `permissions` is a snapshot for client-side display only —
-    // authenticateToken always re-resolves fresh from RolePermission on
-    // every request, so this snapshot going stale between logins never
-    // weakens enforcement.
-    const expiresIn = rememberMe ? '7d' : '24h';
-    const loginPermissions = await getEffectivePermissions(user.role);
-    const token = jwt.sign(
-      {
-        userId: user.id,
-        email: user.email,
-        role: user.role,
-        permissions: loginPermissions
-      },
-      process.env.JWT_SECRET,
-      { expiresIn }
-    );
-    
-    // Create session
-    const sessionId = sessionManager.createSession(
-      user.id, 
-      token, 
-      rememberMe ? 7 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000
-    );
+    // Second step, only once the password has been proved.
+    const mfa = await enabledMfa(user.id);
+    if (mfa) {
+      const otp = req.body.otp;
+      if (!otp) {
+        res.locals.mfaPrompt = true;
+        return res.status(400).json({ error: 'Enter the code from your authenticator app.', code: 'MFA_REQUIRED' });
+      }
+      if (!(await consumeCode(mfa, otp))) {
+        safeAuditAuth(user.id, false, { ipAddress: req.ip, userAgent: req.headers['user-agent'], loginMethod: 'totp' });
+        return res.status(400).json({ error: 'That code is not right.', code: 'MFA_INVALID' });
+      }
+    }
+
+    const { token, sessionId, expiresIn } = await issueToken(user, rememberMe);
     
     // Update last login
     await prisma.user.update({
@@ -273,7 +272,7 @@ router.post('/login', loginLimiter, async (req, res) => {
         email: user.email,
         name: user.name,
         role: user.role,
-        permissions: loginPermissions,
+        permissions: await getEffectivePermissions(user.role),
         platform: account.platform,
         tenant: account.tenant,
       }
@@ -353,11 +352,12 @@ router.put('/change-password', authenticateAccount, async (req, res) => {
     // Hash new password
     const hashedNewPassword = await bcrypt.hash(newPassword, 10);
     
-    // Update password
-    await prisma.user.update({
+    // Update password; bumping the version signs out every existing token.
+    const updatedUser = await prisma.user.update({
       where: { id: req.user.userId },
       data: {
-        password: hashedNewPassword
+        password: hashedNewPassword,
+        tokenVersion: { increment: 1 }
       }
     });
     
@@ -369,7 +369,8 @@ router.put('/change-password', authenticateAccount, async (req, res) => {
       description: 'Password changed',
     });
 
-    res.json({ message: 'Password changed successfully' });
+    const { token, sessionId } = await issueToken(updatedUser);
+    res.json({ message: 'Password changed successfully', token, sessionId });
   } catch (error) {
     console.error('Error changing password:', error);
     res.status(500).json({ error: 'Failed to change password' });
@@ -379,10 +380,12 @@ router.put('/change-password', authenticateAccount, async (req, res) => {
 // Enhanced logout with session management
 router.post('/logout', authenticateAccount, async (req, res) => {
   try {
-    const sessionId = req.headers['x-session-id'];
-    
-    if (sessionId) {
-      sessionManager.removeSession(sessionId);
+    if (req.user.sid) {
+      await revokeSession(req.user.sid, req.user.userId, req.user.exp && new Date(req.user.exp * 1000));
+      sessionManager.removeSession(req.user.sid);
+    } else {
+      // A token from before per-session sign-out: end all of this person's sign-ins.
+      await prisma.user.update({ where: { id: req.user.userId }, data: { tokenVersion: { increment: 1 } } });
     }
 
     auditService.safeLog(auditService.eventTypes.USER_LOGOUT, {
@@ -409,14 +412,16 @@ router.get('/sessions', authenticateToken, async (req, res) => {
     let sessions;
     
     if (req.user.role === 'ADMIN') {
-      // Admin can see all sessions
-      sessions = Array.from(sessionManager.activeSessions.entries()).map(([sessionId, session]) => ({
-        sessionId,
-        userId: session.userId,
-        createdAt: session.createdAt,
-        expiresAt: session.expiresAt,
-        lastActivity: session.lastActivity
-      }));
+      const mine = await companyUserIds(req.user.tenantId);
+      sessions = Array.from(sessionManager.activeSessions.entries())
+        .filter(([, session]) => mine.has(session.userId))
+        .map(([sessionId, session]) => ({
+          sessionId,
+          userId: session.userId,
+          createdAt: session.createdAt,
+          expiresAt: session.expiresAt,
+          lastActivity: session.lastActivity
+        }));
     } else {
       // Users can only see their own sessions
       sessions = sessionManager.getUserSessions(req.user.userId);
@@ -446,13 +451,16 @@ router.delete('/sessions/:sessionId', authenticateToken, async (req, res) => {
     }
     
     // Check permissions
-    if (req.user.role !== 'ADMIN' && session.userId !== req.user.userId) {
+    const allowed = session.userId === req.user.userId
+      || (req.user.role === 'ADMIN' && (await companyUserIds(req.user.tenantId)).has(session.userId));
+    if (!allowed) {
       return res.status(403).json({ 
         error: 'Cannot terminate another user\'s session',
         code: 'INSUFFICIENT_PERMISSION'
       });
     }
     
+    await revokeSession(sessionId, session.userId, session.expiresAt);
     sessionManager.removeSession(sessionId);
     
     res.json({
@@ -560,6 +568,8 @@ router.put('/:id', authenticateToken, requireRole('ADMIN'), async (req, res) => 
     const data = {};
     if (role !== undefined) data.role = role;
     if (isActive !== undefined) data.isActive = isActive;
+    // So that reactivating later does not revive old tokens.
+    if (isActive === false) data.tokenVersion = { increment: 1 };
     if (name !== undefined) data.name = name;
 
     const user = await prisma.user.update({
@@ -607,7 +617,7 @@ router.post('/:id/reset-password', authenticateToken, requireRole('ADMIN'), asyn
     }
     const existing = managed.user;
 
-    const suppliedPassword = req.body.newPassword;
+    const suppliedPassword = req.body?.newPassword;
     const newPassword = suppliedPassword || generateTempPassword();
 
     if (newPassword.length < MIN_PASSWORD_LENGTH) {
@@ -615,7 +625,7 @@ router.post('/:id/reset-password', authenticateToken, requireRole('ADMIN'), asyn
     }
 
     const hashed = await bcrypt.hash(newPassword, 10);
-    await prisma.user.update({ where: { id }, data: { password: hashed } });
+    await prisma.user.update({ where: { id }, data: { password: hashed, tokenVersion: { increment: 1 } } });
 
     for (const s of sessionManager.getUserSessions(id)) {
       sessionManager.removeSession(s.sessionId);
@@ -658,7 +668,7 @@ router.post('/:id/pin', authenticateToken, requireRole('ADMIN'), async (req, res
     }
     const existing = managed.user;
 
-    const suppliedPin = req.body.pin;
+    const suppliedPin = req.body?.pin;
     const newPin = suppliedPin || String(crypto.randomInt(0, 10 ** MAX_PIN_LENGTH)).padStart(MAX_PIN_LENGTH, '0');
 
     if (!/^\d+$/.test(newPin) || newPin.length < MIN_PIN_LENGTH || newPin.length > MAX_PIN_LENGTH) {

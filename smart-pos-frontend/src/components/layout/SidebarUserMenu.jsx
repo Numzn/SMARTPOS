@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { LogOut } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { LogOut, UserRound } from 'lucide-react';
 
 function initialsFor(name) {
   if (!name) return '?';
@@ -9,11 +10,6 @@ function initialsFor(name) {
   return (first + last).toUpperCase();
 }
 
-// Content is a straight relocation of the old header profile dropdown
-// (name/email/role + Sign Out) — no new menu entries. No route or feature
-// exists yet for a profile page, terminal management, or shortcuts, so
-// those stay out per the same "don't build nav for what isn't there"
-// standard applied to the rest of the sidebar.
 const SidebarUserMenu = ({ user, onLogout, collapsed }) => {
   const [open, setOpen] = useState(false);
 
@@ -42,6 +38,14 @@ const SidebarUserMenu = ({ user, onLogout, collapsed }) => {
             <p className="text-sm font-medium text-sidebar-text truncate">{user?.name}</p>
             <p className="text-xs text-sidebar-text-muted truncate">{user?.email}</p>
           </div>
+          <Link
+            to="/account"
+            onClick={() => setOpen(false)}
+            className="w-full flex items-center gap-2 px-3 py-2 text-sm text-sidebar-text-muted hover:bg-sidebar-hover hover:text-sidebar-text transition-colors"
+          >
+            <UserRound className="w-3.5 h-3.5" />
+            My account
+          </Link>
           <button
             type="button"
             onClick={onLogout}

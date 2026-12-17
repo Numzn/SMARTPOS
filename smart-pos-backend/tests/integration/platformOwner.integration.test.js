@@ -223,7 +223,8 @@ describe('approval and tenant provisioning', () => {
     const inv = await prisma.adminInvitation.findFirst({ where: { tenantId: tenant.id } });
     expect(inv.tokenHash).toBe(hashToken(token));
     expect(JSON.stringify(inv)).not.toContain(token);
-    expect(inv.expiresAt.getTime()).toBeGreaterThan(Date.now() + 6 * 24 * 3600 * 1000);
+    expect(inv.expiresAt.getTime()).toBeGreaterThan(Date.now() + 71 * 3600 * 1000);
+    expect(inv.expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + 72 * 3600 * 1000);
     expect(inv.usedAt).toBeNull();
 
     // No first branch, no user, no password material created.

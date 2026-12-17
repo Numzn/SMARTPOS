@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import PublicShell from './PublicShell';
-import { TextField, TextAreaField } from '../../components/ui/Field';
+import DoAndDont from './DoAndDont';
+import { TextField } from '../../components/ui/Field';
 import { publicApi, readError } from '../../lib/platformApi';
 
 const EMPTY = {
@@ -18,7 +19,6 @@ const EMPTY = {
  */
 const RegisterCustomerPage = () => {
   const [form, setForm] = useState(EMPTY);
-  const [sameAdmin, setSameAdmin] = useState(true);
   const [fields, setFields] = useState({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -31,11 +31,8 @@ const RegisterCustomerPage = () => {
     setBusy(true);
     setError('');
     setFields({});
-    const body = { ...form };
-    if (sameAdmin) {
-      body.adminName = form.contactName;
-      body.adminEmail = form.contactEmail;
-    }
+    // The person registering is the administrator.
+    const body = { ...form, adminName: form.contactName, adminEmail: form.contactEmail };
     try {
       await publicApi.register(body);
       setDone(true);
@@ -56,8 +53,8 @@ const RegisterCustomerPage = () => {
             <CheckCircle2 className="w-5 h-5" aria-hidden="true" /> Thank you
           </div>
           <p className="text-sm text-gray-700">
-            NUMZ will review your details. If approved, the administrator you named receives a one-time
-            link to set up their own sign-in. Nothing is created until then, and no password is sent by email.
+            NUMZ will check your details. If approved, you get a one-time link to choose your password.
+            No password is sent by email. There is nothing else to do for now.
           </p>
           <p className="text-sm text-gray-700">If you do not hear from us, contact NUMZ and quote the email address you used.</p>
         </div>
@@ -66,49 +63,30 @@ const RegisterCustomerPage = () => {
   }
 
   return (
-    <PublicShell wide title="Register your business" subtitle="Tell us about your company. NUMZ reviews every registration before anything is set up.">
+    <PublicShell wide title="Register your business" subtitle="Fill in this form once. You do not need a password yet.">
       <form onSubmit={submit} className="space-y-5" noValidate>
+        <ol className="panel panel-body list-decimal pl-8 space-y-1 text-sm text-gray-700" aria-label="What happens next">
+          <li>You send this form.</li>
+          <li>NUMZ checks it and sends you a one-time link.</li>
+          <li>You open the link and choose your password.</li>
+        </ol>
+        <p className="text-sm text-amber-800">Selling is not yet open for new businesses. NUMZ will tell you when you can start.</p>
+        <DoAndDont
+          dos={['Use your registered business name.', 'Use your own email address. It becomes your sign-in.', 'Wait for NUMZ to contact you.']}
+          donts={['Don’t send the form twice.', 'Don’t use a shared or borrowed email.', 'Don’t send anyone a password. NUMZ never asks for it.']}
+        />
         {error && <div className="p-3 text-sm border border-red-200 bg-red-50 text-red-800 rounded" role="alert">{error}</div>}
 
         <fieldset className="panel">
-          <legend className="sr-only">Company</legend>
-          <div className="panel-header"><h2 className="text-sm font-semibold text-gray-900">Company</h2></div>
+          <legend className="sr-only">Your business and you</legend>
           <div className="panel-body grid sm:grid-cols-2 gap-4">
-            <TextField label="Registered company name" required value={form.legalName} onChange={set('legalName')} error={fields.legalName} autoComplete="organization" />
-            <TextField label="Trading name" value={form.tradingName} onChange={set('tradingName')} error={fields.tradingName} hint="If different from the registered name." />
-            <TextField label="TPIN" value={form.tpin} onChange={set('tpin')} error={fields.tpin} />
-            <TextField label="Address" value={form.address} onChange={set('address')} error={fields.address} autoComplete="street-address" />
+            <TextField label="Business name" required value={form.legalName} onChange={set('legalName')} error={fields.legalName || fields.tradingName} autoComplete="organization" />
+            <TextField label="TPIN" value={form.tpin} onChange={set('tpin')} error={fields.tpin} hint="Optional." />
+            <TextField label="Your full name" required value={form.contactName} onChange={set('contactName')} error={fields.contactName || fields.adminName} autoComplete="name" />
+            <TextField label="Your email" type="email" required value={form.contactEmail} onChange={set('contactEmail')} error={fields.contactEmail || fields.adminEmail} autoComplete="email" />
+            <TextField label="Phone" type="tel" value={form.contactPhone} onChange={set('contactPhone')} error={fields.contactPhone} autoComplete="tel" hint="Optional." />
           </div>
         </fieldset>
-
-        <fieldset className="panel">
-          <legend className="sr-only">Contact person</legend>
-          <div className="panel-header"><h2 className="text-sm font-semibold text-gray-900">Contact person</h2></div>
-          <div className="panel-body grid sm:grid-cols-2 gap-4">
-            <TextField label="Full name" required value={form.contactName} onChange={set('contactName')} error={fields.contactName} autoComplete="name" />
-            <TextField label="Email" type="email" required value={form.contactEmail} onChange={set('contactEmail')} error={fields.contactEmail} autoComplete="email" />
-            <TextField label="Phone" type="tel" value={form.contactPhone} onChange={set('contactPhone')} error={fields.contactPhone} autoComplete="tel" />
-          </div>
-        </fieldset>
-
-        <fieldset className="panel">
-          <legend className="sr-only">Company administrator</legend>
-          <div className="panel-header"><h2 className="text-sm font-semibold text-gray-900">Who will administer your account?</h2></div>
-          <div className="panel-body space-y-4">
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" className="w-4 h-4" checked={sameAdmin} onChange={(e) => setSameAdmin(e.target.checked)} />
-              The contact person above
-            </label>
-            {!sameAdmin && (
-              <div className="grid sm:grid-cols-2 gap-4">
-                <TextField label="Administrator name" required value={form.adminName} onChange={set('adminName')} error={fields.adminName} autoComplete="off" />
-                <TextField label="Administrator email" type="email" required value={form.adminEmail} onChange={set('adminEmail')} error={fields.adminEmail} autoComplete="off" />
-              </div>
-            )}
-          </div>
-        </fieldset>
-
-        <TextAreaField label="Anything we should know? (optional)" value={form.notes} onChange={set('notes')} error={fields.notes} rows={3} maxLength={1000} />
 
         {/* Honeypot: invisible and unreachable for people and assistive tech. */}
         <div aria-hidden="true" style={{ position: 'absolute', left: '-10000px', width: 1, height: 1, overflow: 'hidden' }}>

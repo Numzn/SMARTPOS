@@ -67,4 +67,7 @@ router.post('/registrations/:id/reject', handle(async (req, res) => {
 
 router.get('/audit', handle(async (req, res) => res.json(await svc.listAudit(req.query))));
 
+router.get('/emails', handle(async (req, res) => res.json(await svc.listEmails(req.query))));
+router.post('/emails/:id/resend', handle(async (req, res) => res.json(await svc.resendEmail(req.params.id, req.user, req))));
+
 module.exports = router;

@@ -152,6 +152,31 @@ On numzlab:
 
 ## 3. Operations
 
+### Database accounts
+
+Set `APP_DB_PASSWORD` (16+ random characters) in `.env` before the first start:
+
+```bash
+openssl rand -hex 24
+```
+
+`docker compose up` first runs the one-off `migrate` service as the database owner (migrations, then
+`scripts/setup-app-db-role.js`), and only then starts the backend, which signs in as `smartpos_app`
+and can read and write rows but not change the schema. After adding a migration, run
+`docker compose up -d backend`; a plain `docker restart` does not apply it.
+
+### Backups
+
+`scripts/scheduled-backup.sh` writes a dump to `~/smartpos-backups/nightly` and keeps 14. It runs
+from cron at 02:15. Set `BACKUP_REMOTE=user@host:/path` (SSH key login) to copy each one off the server.
+Restore with `pg_restore --clean --if-exists -d <database> <file>`.
+
+### Sign-in
+
+A platform owner can turn on two-step sign-in under **My account**. If the phone is lost and the
+recovery codes are gone: `docker exec smart-pos-backend node scripts/reset-mfa.js --email <address>`.
+
+
 ### View logs
 
 ```bash

@@ -40,6 +40,9 @@ const PlatformRegistrationsPage = () => {
       const out = await platformApi.approve(approving.id);
       setApproving(null);
       setMessage(out.created ? `${out.tenant.tradingName} is now a customer.` : `${out.tenant.tradingName} was already approved.`);
+      if (out.emailQueued) {
+        setMessage(`${out.tenant.tradingName} is now a customer. The invitation email to ${out.registration.adminEmail} is queued. If it cannot be delivered, resend it from Emails.`);
+      }
       if (out.invitation) setInvite({ ...out.invitation, company: out.tenant.tradingName });
       reload();
     } catch (e) {
@@ -155,8 +158,8 @@ const PlatformRegistrationsPage = () => {
         }
       >
         <ul className="text-sm text-gray-700 list-disc pl-5 space-y-1">
-          <li>A separate company identity is created. No branch is created.</li>
-          <li>You get a one-time invitation link to send to the administrator. No password is created or emailed.</li>
+          <li>Next, you get a one-time link. Copy it and send it to this person.</li>
+          <li>They choose their own password. You never need to know it.</li>
         </ul>
         {formError && <p className="mt-3 text-sm text-red-700" role="alert">{formError}</p>}
       </Modal>

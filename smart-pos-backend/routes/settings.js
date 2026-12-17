@@ -1,7 +1,8 @@
 const express = require('express');
 const router = express.Router();
 const prisma = require('../lib/prisma');
-const { authenticateToken, requirePermission, requireRole } = require('../middleware/auth');
+const { authenticateToken, authenticateAccount, requirePermission, requireRole } = require('../middleware/auth');
+const { requirePlatformOwner } = require('../middleware/platform');
 const auditService = require('../services/auditService');
 const { getBusinessProfile, ensureDefaultBusinessProfile } = require('../lib/ensureBusinessProfile');
 const { runDatabaseBackup } = require('../lib/backup');
@@ -166,10 +167,11 @@ router.put('/roles/:role', authenticateToken, requireRole('ADMIN'), async (req, 
   }
 });
 
-router.post('/backup', authenticateToken, requirePermission('settings:write'), async (req, res) => {
+// A dump contains EVERY company's data, so only the platform owner may make one.
+router.post('/backup', authenticateAccount, requirePlatformOwner, async (req, res) => {
   try {
     const { userId, userRole } = auditService.contextFromReq(req);
-    const result = await runDatabaseBackup({ actor: { userId, userRole } });
+    const { filePath, ...result } = await runDatabaseBackup({ actor: { userId, userRole } });
     res.json(result);
   } catch (error) {
     console.error('Manual backup error:', error.message);

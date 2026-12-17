@@ -3,6 +3,7 @@ const prisma = require('../lib/prisma');
 const auditService = require('../services/auditService');
 const { DEFAULT_PERMISSIONS, getEffectivePermissions } = require('../lib/permissions');
 const { evaluateTenantAccess } = require('../lib/tenancy');
+const { newSessionId, isTokenRevoked } = require('../lib/sessions');
 
 const DEFAULT_BRANCH = 'main';
 
@@ -34,12 +35,7 @@ const ROLE_RANK = {
 const sessionManager = {
   activeSessions: new Map(),
   
-  generateSessionId() {
-    return `sess_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-  },
-  
-  createSession(userId, token, expiresIn = 24 * 60 * 60 * 1000) {
-    const sessionId = this.generateSessionId();
+  createSession(userId, token, expiresIn = 24 * 60 * 60 * 1000, sessionId = newSessionId()) {
     const expiresAt = new Date(Date.now() + expiresIn);
     
     this.activeSessions.set(sessionId, {
@@ -132,6 +128,7 @@ const buildAuthenticator = (enforceTenant) => async (req, res, next) => {
         role: true,
         isActive: true,
         branchId: true,
+        tokenVersion: true,
         tenantMemberships: {
           where: { isActive: true },
           select: {
@@ -156,6 +153,13 @@ const buildAuthenticator = (enforceTenant) => async (req, res, next) => {
       return res.status(403).json({
         error: 'User account is inactive or not found',
         code: 'USER_INACTIVE'
+      });
+    }
+
+    if (await isTokenRevoked(decoded, user)) {
+      return res.status(401).json({
+        error: 'You have been signed out. Please sign in again.',
+        code: 'SESSION_REVOKED'
       });
     }
 
@@ -374,10 +378,10 @@ const optionalAuth = async (req, res, next) => {
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
       const user = await prisma.user.findUnique({
         where: { id: decoded.userId },
-        select: { id: true, email: true, role: true, isActive: true, branchId: true }
+        select: { id: true, email: true, role: true, isActive: true, branchId: true, tokenVersion: true }
       });
 
-      if (user && user.isActive) {
+      if (user && user.isActive && !(await isTokenRevoked(decoded, user))) {
         req.user = {
           ...decoded,
           role: user.role,

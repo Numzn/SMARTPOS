@@ -8,7 +8,8 @@
  */
 const crypto = require('crypto');
 
-const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+// Invitation links work once and expire after 72 hours.
+const INVITE_TTL_MS = 72 * 60 * 60 * 1000;
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 function generateInviteToken() {

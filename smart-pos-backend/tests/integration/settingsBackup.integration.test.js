@@ -14,6 +14,7 @@ const backupLib = require('../../lib/backup.js');
 backupLib.runDatabaseBackup = vi.fn();
 const runDatabaseBackup = backupLib.runDatabaseBackup;
 
+const prisma = require('../../lib/prisma');
 const settingsRouter = require('../../routes/settings.js');
 
 function tokenFor(user) {
@@ -34,19 +35,25 @@ describe('POST /api/settings/backup', () => {
     await cleanupTestData();
   });
 
-  it('REGRESSION: is gated behind settings:write — a cashier is forbidden', async () => {
-    const cashier = await createTestUser({ role: 'CASHIER' });
+  async function createPlatformOwner() {
+    const owner = await createTestUser({ role: 'VIEWER' });
+    await prisma.platformAccess.create({ data: { userId: owner.id } });
+    return owner;
+  }
 
-    const res = await request(app)
-      .post('/api/settings/backup')
-      .set('Authorization', `Bearer ${tokenFor(cashier)}`);
-
-    expect(res.status).toBe(403);
+  it('a company admin cannot dump the database, which holds every company', async () => {
+    for (const role of ['CASHIER', 'ADMIN']) {
+      const user = await createTestUser({ role });
+      const res = await request(app)
+        .post('/api/settings/backup')
+        .set('Authorization', `Bearer ${tokenFor(user)}`);
+      expect(res.status).toBe(403);
+    }
     expect(runDatabaseBackup).not.toHaveBeenCalled();
   });
 
-  it('REGRESSION: an admin can trigger a manual backup and the actor is attributed', async () => {
-    const admin = await createTestUser({ role: 'ADMIN' });
+  it('REGRESSION: the platform owner can trigger a manual backup and the actor is attributed', async () => {
+    const admin = await createPlatformOwner();
     runDatabaseBackup.mockResolvedValue({
       filename: 'smartpos-test.sql.gz',
       filePath: '/tmp/smartpos-test.sql.gz',
@@ -61,13 +68,14 @@ describe('POST /api/settings/backup', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.filename).toBe('smartpos-test.sql.gz');
+    expect(res.body.filePath).toBeUndefined();
     expect(runDatabaseBackup).toHaveBeenCalledWith(
-      expect.objectContaining({ actor: expect.objectContaining({ userId: admin.id, userRole: 'ADMIN' }) })
+      expect.objectContaining({ actor: expect.objectContaining({ userId: admin.id, userRole: 'VIEWER' }) })
     );
   });
 
   it('REGRESSION: surfaces a pg_dump failure as a 500 instead of a silent success', async () => {
-    const admin = await createTestUser({ role: 'ADMIN' });
+    const admin = await createPlatformOwner();
     runDatabaseBackup.mockRejectedValue(new Error('pg_dump exited with code 1: connection refused'));
 
     const res = await request(app)
