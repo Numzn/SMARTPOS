@@ -84,6 +84,11 @@ model Category {
   // Relations
   products Product[]
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
   @@map("categories")
 }
 
@@ -160,6 +165,13 @@ model Product {
   cashierCartLines        CashierCartLine[]
   fuelTransactions        FuelTransaction[]
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
+  @@unique([tenantId, sku])
+  @@unique([tenantId, barcode])
   @@map("products")
 }
 
@@ -183,7 +195,12 @@ model ProductComposition {
   parentProduct    Product @relation("CompositionParent", fields: [parentProductId], references: [id])
   componentProduct Product @relation("CompositionComponent", fields: [componentProductId], references: [id])
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@unique([parentProductId, componentProductId])
+  @@index([tenantId])
   @@map("product_compositions")
 }
 
@@ -251,12 +268,18 @@ model Sale {
   // Regression guard on the atomic counter in allocateFiscalInvcNo — does not
   // catch a sale and a refund colliding, since they share one counter across
   // two tables (see fiscalInvoiceNumber.js).
+
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   @@unique([fiscalInvcNo])
   @@index([shiftId])
   @@index([registerId])
   @@index([tillId])
   @@index([discountApprovedByUserId])
   @@index([customerId])
+  @@index([tenantId])
+  @@unique([tenantId, fiscalInvcNo])
   @@map("sales")
 }
 
@@ -297,9 +320,15 @@ model Refund {
   refundItems  RefundItem[]
   shift        Shift?       @relation(fields: [shiftId], references: [id])
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@unique([fiscalInvcNo])
   @@index([originalSaleId])
   @@index([shiftId])
+  @@index([tenantId])
+  @@unique([tenantId, fiscalInvcNo])
   @@map("refunds")
 }
 
@@ -328,6 +357,11 @@ model RefundItem {
   refund  Refund  @relation(fields: [refundId], references: [id], onDelete: Cascade)
   product Product @relation(fields: [productId], references: [id])
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
   @@map("refund_items")
 }
 
@@ -363,6 +397,11 @@ model DebitNote {
   sale  Sale            @relation(fields: [originalSaleId], references: [id], onDelete: Cascade)
   user  User            @relation(fields: [userId], references: [id])
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
   @@map("debit_notes")
 }
 
@@ -388,6 +427,11 @@ model DebitNoteItem {
   debitNote DebitNote @relation(fields: [debitNoteId], references: [id], onDelete: Cascade)
   product   Product   @relation(fields: [productId], references: [id])
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
   @@map("debit_note_items")
 }
 
@@ -427,6 +471,11 @@ model SaleItem {
   sale    Sale    @relation(fields: [saleId], references: [id])
   product Product @relation(fields: [productId], references: [id])
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
   @@map("sale_items")
 }
 
@@ -449,6 +498,11 @@ model CashierCartSession {
   lines      CashierCartLine[]
   scanEvents CashierScanEvent[]
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
   @@map("cashier_cart_sessions")
 }
 
@@ -476,7 +530,12 @@ model CashierScanEvent {
 
   session CashierCartSession @relation(fields: [sessionId], references: [id])
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@unique([sessionId, clientScanId])
+  @@index([tenantId])
   @@map("cashier_scan_events")
 }
 
@@ -497,7 +556,12 @@ model CashierCartLine {
   session CashierCartSession @relation(fields: [sessionId], references: [id])
   product Product            @relation(fields: [productId], references: [id])
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@unique([sessionId, productId])
+  @@index([tenantId])
   @@map("cashier_cart_lines")
 }
 
@@ -534,6 +598,11 @@ model SupervisorApproval {
 
   approver User @relation(fields: [approverUserId], references: [id])
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
   @@map("supervisor_approvals")
 }
 
@@ -574,6 +643,12 @@ model Invoice {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
+  @@unique([tenantId, invoiceNumber])
   @@map("invoices")
 }
 
@@ -594,6 +669,11 @@ model StockAdjustment {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
   @@map("stock_adjustments")
 }
 
@@ -633,7 +713,12 @@ model Inventory {
   batches InventoryBatch[]
 
   // Ensure one inventory record per product per branch
+
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   @@unique([productId, branchId])
+  @@index([tenantId])
   @@map("inventory")
 }
 
@@ -678,7 +763,12 @@ model InventoryBatch {
   grnItems            GoodsReceivedNoteItem[]
   supplierReturnItems SupplierReturnItem[]
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@index([supplierId])
+  @@index([tenantId])
   @@map("inventory_batches")
 }
 
@@ -728,6 +818,11 @@ model StockMovement {
   user    User?           @relation(fields: [userId], references: [id])
   batch   InventoryBatch? @relation(fields: [batchId], references: [id])
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
   @@map("stock_movements")
 }
 
@@ -746,6 +841,11 @@ model StockRetrievalCursor {
   lastImportedCount Int       @default(0)
   updatedAt         DateTime  @updatedAt
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
   @@map("stock_retrieval_cursors")
 }
 
@@ -763,6 +863,11 @@ model ItemRetrievalCursor {
   lastImportedCount Int       @default(0)
   updatedAt         DateTime  @updatedAt
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
   @@map("item_retrieval_cursors")
 }
 
@@ -780,6 +885,11 @@ model PurchaseRetrievalCursor {
   lastImportedCount Int       @default(0)
   updatedAt         DateTime  @updatedAt
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
   @@map("purchase_retrieval_cursors")
 }
 
@@ -818,8 +928,14 @@ model RetrievedPurchase {
   itemList    Json
   retrievedAt DateTime @default(now())
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@unique([spplrTpin, spplrBhfId, spplrInvcNo])
   @@index([branchId])
+  @@index([tenantId])
+  @@unique([tenantId, spplrTpin, spplrBhfId, spplrInvcNo])
   @@map("retrieved_purchases")
 }
 
@@ -836,6 +952,11 @@ model ImportRetrievalCursor {
   lastImportedCount Int       @default(0)
   updatedAt         DateTime  @updatedAt
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
   @@map("import_retrieval_cursors")
 }
 
@@ -898,9 +1019,15 @@ model RetrievedImportItem {
 
   decidedProduct Product? @relation(fields: [decidedProductId], references: [id])
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@unique([taskCd, itemSeq])
   @@index([branchId])
   @@index([decision])
+  @@index([tenantId])
+  @@unique([tenantId, taskCd, itemSeq])
   @@map("retrieved_import_items")
 }
 
@@ -951,6 +1078,13 @@ model Branch {
   settlementBatches  SettlementBatch[]
   b2cSummaryPools    B2CSummaryPool[]
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
+  @@unique([tenantId, code])
+  @@unique([tenantId, bhfId])
   @@map("branches")
 }
 
@@ -972,7 +1106,13 @@ model Register {
   tills  Till[]
   sales  Sale[]
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@index([branchId])
+  @@index([tenantId])
+  @@unique([tenantId, code])
   @@map("registers")
 }
 
@@ -998,7 +1138,13 @@ model Till {
   shifts   Shift[]
   sales    Sale[]
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@index([registerId])
+  @@index([tenantId])
+  @@unique([tenantId, code])
   @@map("tills")
 }
 
@@ -1069,9 +1215,15 @@ model Shift {
   settlementBatches    SettlementBatch[]
   b2cSummaryPools      B2CSummaryPool[]
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@index([branchId, status])
   @@index([userId, status])
   @@index([tillId, status])
+  @@index([tenantId])
+  @@unique([tenantId, shiftNumber])
   @@map("shifts")
 }
 
@@ -1095,8 +1247,13 @@ model ShiftCashier {
   shift Shift @relation(fields: [shiftId], references: [id], onDelete: Cascade)
   user  User  @relation(fields: [userId], references: [id])
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@index([shiftId])
   @@index([userId])
+  @@index([tenantId])
   @@map("shift_cashiers")
 }
 
@@ -1124,7 +1281,12 @@ model ShiftCashMovement {
   user    User  @relation(fields: [userId], references: [id])
   witness User? @relation("SafeDropWitness", fields: [witnessUserId], references: [id])
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@index([shiftId])
+  @@index([tenantId])
   @@map("shift_cash_movements")
 }
 
@@ -1180,6 +1342,12 @@ model ZReport {
   declaration  CashierDeclaration?
   adjustments  ShiftAdjustment[]
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
+  @@unique([tenantId, zNumber])
   @@map("z_reports")
 }
 
@@ -1215,7 +1383,12 @@ model CashierDeclaration {
   shift      Shift    @relation(fields: [shiftId], references: [id])
   declaredBy User     @relation(fields: [declaredByUserId], references: [id])
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@index([shiftId])
+  @@index([tenantId])
   @@map("cashier_declarations")
 }
 
@@ -1235,6 +1408,11 @@ model ShiftAdjustment {
   zReport    ZReport @relation(fields: [zReportId], references: [id])
   adjustedBy User    @relation(fields: [adjustedByUserId], references: [id])
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
   @@map("shift_adjustments")
 }
 
@@ -1330,7 +1508,13 @@ model Pump {
   branch           Branch            @relation(fields: [branchId], references: [code])
   fuelTransactions FuelTransaction[]
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@index([branchId, status])
+  @@index([tenantId])
+  @@unique([tenantId, code])
   @@map("pumps")
 }
 
@@ -1355,7 +1539,13 @@ model Attendant {
   fuelTransactions     FuelTransaction[]
   attendantSettlements AttendantSettlement[]
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@index([branchId, status])
+  @@index([tenantId])
+  @@unique([tenantId, attendantCode])
   @@map("attendants")
 }
 
@@ -1394,7 +1584,12 @@ model FiscalRecord {
   fuelTransactions FuelTransaction[]
   b2cSummaryPool   B2CSummaryPool?
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@index([branchId])
+  @@index([tenantId])
   @@map("fiscal_records")
 }
 
@@ -1422,7 +1617,12 @@ model B2CSummaryPool {
   fiscalRecord FiscalRecord?     @relation(fields: [fiscalRecordId], references: [id])
   transactions FuelTransaction[]
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@index([branchId, status])
+  @@index([tenantId])
   @@map("b2c_summary_pools")
 }
 
@@ -1474,6 +1674,10 @@ model FuelTransaction {
   summaryPool  B2CSummaryPool?      @relation(fields: [summaryPoolId], references: [id])
   settlement   AttendantSettlement? @relation(fields: [settlementId], references: [id])
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@index([branchId, transactionTime])
   @@index([pumpId, transactionTime])
   @@index([attendantId, settlementStatus])
@@ -1481,6 +1685,7 @@ model FuelTransaction {
   @@index([shiftId])
   @@index([fiscalStatus])
   @@index([settlementStatus])
+  @@index([tenantId])
   @@map("fuel_transactions")
 }
 
@@ -1515,8 +1720,13 @@ model AttendantSettlement {
   settledBy        User?             @relation(fields: [settledByUserId], references: [id])
   fuelTransactions FuelTransaction[]
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@index([batchId])
   @@index([attendantId, status])
+  @@index([tenantId])
   @@map("attendant_settlements")
 }
 
@@ -1541,8 +1751,13 @@ model SettlementBatch {
   confirmedBy          User?                 @relation("SettlementBatchConfirmer", fields: [confirmedByUserId], references: [id])
   attendantSettlements AttendantSettlement[]
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@index([branchId, status])
   @@index([shiftId])
+  @@index([tenantId])
   @@map("settlement_batches")
 }
 
@@ -1562,7 +1777,13 @@ model VsdcDevice {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@unique([tpin, bhfId, dvcSrlNo])
+  @@index([tenantId])
+  @@unique([tenantId, tpin, bhfId, dvcSrlNo])
   @@map("vsdc_devices")
 }
 
@@ -1594,6 +1815,11 @@ model BusinessProfile {
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
   @@map("business_profiles")
 }
 
@@ -1607,7 +1833,12 @@ model ReceiptSnapshot {
   createdAt    DateTime          @default(now())
   updatedAt    DateTime          @updatedAt
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@unique([sourceType, sourceId])
+  @@index([tenantId])
   @@map("receipt_snapshots")
 }
 
@@ -1635,11 +1866,16 @@ model AuditLog {
   hash         String
   createdAt    DateTime       @default(now())
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@index([timestamp])
   @@index([userId])
   @@index([entityType, entityId])
   @@index([eventType])
   @@index([riskLevel])
+  @@index([tenantId])
   @@map("audit_logs")
 }
 
@@ -1675,6 +1911,11 @@ model PrinterProfile {
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
   @@map("printer_profiles")
 }
 
@@ -1730,7 +1971,13 @@ model RolePermission {
   updatedAt  DateTime @updatedAt
   updatedBy  String?
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@unique([role, permission])
+  @@index([tenantId])
+  @@unique([tenantId, role, permission])
   @@map("role_permissions")
 }
 
@@ -1891,9 +2138,14 @@ model Customer {
   sales            Sale[]
   fuelTransactions FuelTransaction[]
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@index([phone])
   @@index([tpin])
   @@index([name])
+  @@index([tenantId])
   @@map("customers")
 }
 
@@ -1919,7 +2171,12 @@ model Supplier {
   supplierReturns    SupplierReturn[]
   inventoryBatches   InventoryBatch[]
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@index([name])
+  @@index([tenantId])
   @@map("suppliers")
 }
 
@@ -1948,8 +2205,14 @@ model PurchaseOrder {
   items              PurchaseOrderItem[]
   goodsReceivedNotes GoodsReceivedNote[]
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@index([supplierId])
   @@index([branchId, status])
+  @@index([tenantId])
+  @@unique([tenantId, poNumber])
   @@map("purchase_orders")
 }
 
@@ -1966,8 +2229,13 @@ model PurchaseOrderItem {
   product       Product                 @relation(fields: [productId], references: [id])
   grnLines      GoodsReceivedNoteItem[]
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@index([purchaseOrderId])
   @@index([productId])
+  @@index([tenantId])
   @@map("purchase_order_items")
 }
 
@@ -1999,10 +2267,16 @@ model GoodsReceivedNote {
   branch        Branch                  @relation(fields: [branchId], references: [code])
   items         GoodsReceivedNoteItem[]
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@index([purchaseOrderId])
   @@index([supplierId])
   @@index([branchId])
   @@index([zraSyncedAt])
+  @@index([tenantId])
+  @@unique([tenantId, grnNumber])
   @@map("goods_received_notes")
 }
 
@@ -2020,10 +2294,15 @@ model GoodsReceivedNoteItem {
   product           Product            @relation(fields: [productId], references: [id])
   batch             InventoryBatch?    @relation(fields: [batchId], references: [id])
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@index([goodsReceivedNoteId])
   @@index([purchaseOrderItemId])
   @@index([productId])
   @@index([batchId])
+  @@index([tenantId])
   @@map("goods_received_note_items")
 }
 
@@ -2046,8 +2325,14 @@ model SupplierReturn {
   branch   Branch               @relation(fields: [branchId], references: [code])
   items    SupplierReturnItem[]
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@index([supplierId])
   @@index([branchId])
+  @@index([tenantId])
+  @@unique([tenantId, returnNumber])
   @@map("supplier_returns")
 }
 
@@ -2064,9 +2349,14 @@ model SupplierReturnItem {
   product        Product         @relation(fields: [productId], references: [id])
   batch          InventoryBatch? @relation(fields: [batchId], references: [id])
 
+  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
+  tenantId String @default("tenant_legacy_default")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@index([supplierReturnId])
   @@index([productId])
   @@index([batchId])
+  @@index([tenantId])
   @@map("supplier_return_items")
 }
 
@@ -2136,6 +2426,62 @@ model Tenant {
   invitations  AdminInvitation[]
   emails       EmailOutbox[]
 
+
+  // Business data owned by this merchant
+  categorys Category[]
+  products Product[]
+  productCompositions ProductComposition[]
+  sales Sale[]
+  refunds Refund[]
+  refundItems RefundItem[]
+  debitNotes DebitNote[]
+  debitNoteItems DebitNoteItem[]
+  saleItems SaleItem[]
+  cashierCartSessions CashierCartSession[]
+  cashierScanEvents CashierScanEvent[]
+  cashierCartLines CashierCartLine[]
+  supervisorApprovals SupervisorApproval[]
+  invoices Invoice[]
+  stockAdjustments StockAdjustment[]
+  inventorys Inventory[]
+  inventoryBatchs InventoryBatch[]
+  stockMovements StockMovement[]
+  stockRetrievalCursors StockRetrievalCursor[]
+  itemRetrievalCursors ItemRetrievalCursor[]
+  purchaseRetrievalCursors PurchaseRetrievalCursor[]
+  retrievedPurchases RetrievedPurchase[]
+  importRetrievalCursors ImportRetrievalCursor[]
+  retrievedImportItems RetrievedImportItem[]
+  branchs Branch[]
+  registers Register[]
+  tills Till[]
+  shifts Shift[]
+  shiftCashiers ShiftCashier[]
+  shiftCashMovements ShiftCashMovement[]
+  zReports ZReport[]
+  cashierDeclarations CashierDeclaration[]
+  shiftAdjustments ShiftAdjustment[]
+  pumps Pump[]
+  attendants Attendant[]
+  fiscalRecords FiscalRecord[]
+  b2CSummaryPools B2CSummaryPool[]
+  fuelTransactions FuelTransaction[]
+  attendantSettlements AttendantSettlement[]
+  settlementBatchs SettlementBatch[]
+  vsdcDevices VsdcDevice[]
+  businessProfiles BusinessProfile[]
+  receiptSnapshots ReceiptSnapshot[]
+  auditLogs AuditLog[]
+  printerProfiles PrinterProfile[]
+  rolePermissions RolePermission[]
+  customers Customer[]
+  suppliers Supplier[]
+  purchaseOrders PurchaseOrder[]
+  purchaseOrderItems PurchaseOrderItem[]
+  goodsReceivedNotes GoodsReceivedNote[]
+  goodsReceivedNoteItems GoodsReceivedNoteItem[]
+  supplierReturns SupplierReturn[]
+  supplierReturnItems SupplierReturnItem[]
   @@index([status])
   @@map("tenants")
 }
