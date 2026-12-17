@@ -110,6 +110,9 @@ services:
       EMAIL_FROM: "${EMAIL_FROM:-}"
       EMAIL_FROM_NAME: "${EMAIL_FROM_NAME:-NUMZ POS}"
       EMAIL_TIMEOUT_MS: "${EMAIL_TIMEOUT_MS:-30000}"
+      # New-registration alert to the platform owner: one address, blank = nobody.
+      PLATFORM_ALERT_EMAIL: "${PLATFORM_ALERT_EMAIL:-}"
+      REGISTRATION_ALERT_INTERVAL_MS: "${REGISTRATION_ALERT_INTERVAL_MS:-3600000}"
       VSDC_URL: ${VSDC_URL:-http://mock-vsdc:8090}
       VSDC_USERNAME: ${VSDC_USERNAME:-dev-user}
       VSDC_PASSWORD: ${VSDC_PASSWORD:-dev-password}

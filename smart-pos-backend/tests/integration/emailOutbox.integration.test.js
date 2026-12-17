@@ -25,7 +25,7 @@ app.use('/api/public', buildPublicRouter(BIG));
 const EMAIL_ENV = {
   EMAIL_ENABLED: 'true',
   EMAIL_PROVIDER: 'smtp',
-  EMAIL_HOST: '10.99.1.1',
+  EMAIL_HOST: '10.99.2.1',
   EMAIL_PORT: '2525',
   EMAIL_TLS_SERVERNAME: 'smtp-relay.brevo.com',
   EMAIL_USER: 'test-user',
@@ -233,10 +233,10 @@ async function createTenantFor(registrationId) {
 }
 
 describe('failures stay visible and recoverable', () => {
-  it('a failed send revokes its link, retries, ends FAILED, and can be resent', async () => {
+  it('a failed send keeps only a short code, revokes its link, retries, ends FAILED, and can be resent', async () => {
     enableEmail();
     const reg = await submitRegistration();
-    failing = new Error(`relay rejected https://pos.lab.numz.site/invite/${'A'.repeat(43)}`);
+    failing = Object.assign(new Error(`relay rejected https://pos.lab.numz.site/invite/${'A'.repeat(43)}`), { code: 'EAUTH' });
     const res = await approve(reg.id);
     const tenantId = res.body.tenant.id;
 
@@ -247,8 +247,8 @@ describe('failures stay visible and recoverable', () => {
     }, { timeout: 5000, interval: 25 });
 
     const row = await prisma.emailOutbox.findFirst({ where: { tenantId } });
-    expect(row.lastError).toContain('[link]');
-    expect(row.lastError).not.toContain('A'.repeat(43));
+    // Only a short code is kept, never the provider's text (it can quote the address or a link).
+    expect(row.lastError).toBe('AUTH');
     expect(await prisma.adminInvitation.count({ where: { tenantId, usedAt: null, revokedAt: null } })).toBe(0);
 
     // Burn through the remaining attempts without waiting for the real delays.

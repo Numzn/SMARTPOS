@@ -106,6 +106,7 @@ if (mailer.readConfig().enabled) {
     console.error(`[email] ${error.message}`);
   }
   require('./services/emailOutbox').startWorker();
+  require('./services/registrationAlerts').startWorker();
 }
 
 const PORT = process.env.PORT || 4000;

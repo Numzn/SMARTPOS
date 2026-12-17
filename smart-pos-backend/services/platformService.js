@@ -22,6 +22,7 @@ const { ACTIONS } = platformAudit;
 const { hashToken, isWellFormedToken } = require('../lib/platformTokens');
 const { createInvitation } = require('../lib/invitations');
 const emailOutbox = require('./emailOutbox');
+const registrationAlerts = require('./registrationAlerts');
 const { checkPassword } = require('../lib/passwordPolicy');
 
 class PlatformError extends Error {
@@ -145,6 +146,10 @@ async function submitRegistration(input, { source, ip, actor, req } = {}) {
       metadata: { source, tradingName: value.tradingName },
       req,
     });
+    return registration;
+  }).then((registration) => {
+    // Digest alert to the platform owner: throttled, off unless configured, never throws.
+    if (source === 'SELF_SERVICE') registrationAlerts.kick();
     return registration;
   });
 }

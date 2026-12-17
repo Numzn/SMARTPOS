@@ -69,15 +69,12 @@ async function claimDue(now) {
     RETURNING o.id, o."tenantId", o."recipientEmail", o.attempts, o."lockToken"`;
 }
 
-// Error text kept on the row. Links and token-like strings are removed so a
-// failure can never leave a usable credential in the database.
+// What is kept on the row. A provider's own message can quote the address, so only
+// a short code is stored (the same codes EventPass uses). The one exception is a
+// settings problem, whose text names the variable and never repeats its value.
 function describeError(error) {
-  const code = error && error.code ? `${error.code}: ` : '';
-  const message = String((error && error.message) || error || '')
-    .replace(/https?:\/\/\S+/g, '[link]')
-    .replace(/[A-Za-z0-9_-]{43}/g, '[token]')
-    .slice(0, 300);
-  return `${code}${message}`.slice(0, 320);
+  if (error && error.code === 'EMAIL_CONFIG') return String(error.message).slice(0, 200);
+  return mailer.failureCode(error);
 }
 
 /** Writes the final state for a claimed row, only if this worker still holds the lease. */

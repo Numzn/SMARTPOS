@@ -38,9 +38,23 @@ Sign in at the normal `/login`; platform owners are sent to `/platform`.
 - Failed sends are retried (1, 5 and 30 minutes), then shown under **Emails**, where the platform owner can resend them. A resend creates a fresh link; the old one is revoked.
 - Email is **off by default**. With it off, approval shows the one-time link exactly as before, so the manual path always works.
 - Settings are read from the environment (`EMAIL_ENABLED`, `PUBLIC_APP_URL`, `EMAIL_PROVIDER`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_TLS_SERVERNAME`, `EMAIL_USER`, `EMAIL_PASSWORD`, `EMAIL_FROM`, `EMAIL_FROM_NAME`, `EMAIL_TIMEOUT_MS`). `EMAIL_PROVIDER=log` prints to the console for development; links appear there only with `EMAIL_LOG_LINKS=true`.
-- Mail goes through the NumzLab gateway relay. Click and open tracking must be **off** for the sending account, because tracking rewrites links and would hand the one-time link to a third party.
+- Mail goes through the NumzLab gateway relay, set up exactly as EventPass does it: `EMAIL_HOST=10.99.2.1` (the relay on the `wg2` tunnel), `EMAIL_PORT=2525`, `EMAIL_TLS_SERVERNAME=smtp-relay.brevo.com`, `EMAIL_TIMEOUT_MS=30000`. The certificate is still verified in full against that name. Checked 2026-12-17: from this host and from the backend container the relay answered, and the certificate verified for `smtp-relay.brevo.com`. (The gateway's own `smtp-relay.md` lists `10.99.1.1` on `wg1`; that address refused connections. Use the address above.) Never point `smtp-relay.brevo.com` at the relay with `extra_hosts`.
+- **Check delivery before switching on:** `docker exec smart-pos-backend node scripts/send-test-email.js <address>` sends one test message and prints only `SENT`, `LOGGED` or `FAILED: <code>`. It works while `EMAIL_ENABLED=false`.
+- Failures are stored as a short code, as in EventPass, never the provider's text: `AUTH` (login refused), `CONNECTION` (relay or tunnel unreachable), `TIMEOUT`, `REJECTED` (permanent refusal), `TEMPORARY` (try later), `UNKNOWN`. A settings problem names the variable (`EMAIL_CONFIG: missing ...`) and never its value.
+- Click and open tracking must be **off** for the sending account, because tracking rewrites links and would hand the one-time link to a third party.
 
 **Manual invitations** still work in every mode: approving (or adding) a customer with email off shows the one-time link once; copy it and send it to the administrator. Only a hash is stored, so a lost link cannot be re-shown; use *Send new invitation* (it cancels the old one). No email transport is configured in this system.
+
+## New-registration alert
+
+When someone submits the public form, the platform owner can be told, but never once per registration: the form is open to anyone, so that would let a stranger flood the inbox and use up the shared Brevo daily allowance.
+
+- **Off unless set.** Needs `EMAIL_ENABLED=true` and `PLATFORM_ALERT_EMAIL=<one address>` in `.env`. Blank means nobody is alerted.
+- **One digest per hour at most** (`REGISTRATION_ALERT_INTERVAL_MS`, default 3600000): "N new registrations are waiting for review (M waiting in total)", up to five company names, and a link to `/platform/registrations`. Registrations that arrive inside the hour are reported when it ends.
+- **Fixed subject** (`NUMZ POS: new registrations waiting`). Company names appear only in the body, trimmed to 60 characters with web and email addresses replaced; no contact name, email, phone or TPIN is ever included.
+- **Throttle in the audit log** (`REGISTRATION_ALERT_CLAIMED`, `_SENT`, `_FAILED`), so it survives restarts and needs no schema change. The slot is claimed under a database lock before sending, so overlapping runs cannot send twice. A crash after the claim counts as sent: it can skip one alert, never duplicate it.
+- **A failed send** is retried after 15 minutes (never faster) and the registrations stay "new" until an alert really goes out. Only a short failure code is stored.
+- Uses the same mailer and relay as invitation emails, but not the outbox table: the alert is not tied to a customer, and the outbox requires one.
 
 ## API
 

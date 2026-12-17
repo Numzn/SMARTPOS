@@ -47,4 +47,41 @@ function invitationEmail({ businessName, inviteUrl }) {
   return { subject, text, html };
 }
 
-module.exports = { invitationEmail, escapeHtml, plainLine };
+// Company names are written by strangers on a public form. They appear only in the
+// body, one per line, trimmed, with anything that looks like a link replaced, so the
+// owner's mail client has nothing to turn into a clickable address.
+const safeName = (value) =>
+  plainLine(value, 60)
+    .replace(/(?:https?:\/\/|www\.)\S*/gi, '[link]')
+    .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '[address]') || '(no name)';
+
+function registrationAlertEmail({ newCount, waiting, names, portalUrl }) {
+  const n = Number(newCount) || 0;
+  const w = Number(waiting) || n;
+  const shown = (names || []).map(safeName);
+  const more = n - shown.length;
+  const subject = 'NUMZ POS: new registrations waiting';
+  const headline = `${n} new registration${n === 1 ? ' is' : 's are'} waiting for review (${w} waiting in total).`;
+  const text = [
+    headline,
+    '',
+    'Company names:',
+    ...shown.map((name) => `- ${name}`),
+    ...(more > 0 ? [`- and ${more} more`] : []),
+    '',
+    'Review them here:',
+    portalUrl,
+    '',
+    'At most one alert is sent per hour. No applicant details are included.',
+  ].join('\n');
+  const html = [
+    `<p>${escapeHtml(headline)}</p>`,
+    '<p>Company names:</p>',
+    `<ul>${shown.map((name) => `<li>${escapeHtml(name)}</li>`).join('')}${more > 0 ? `<li>and ${more} more</li>` : ''}</ul>`,
+    `<p><a href="${escapeHtml(portalUrl)}">Review the registrations</a></p>`,
+    '<p>At most one alert is sent per hour. No applicant details are included.</p>',
+  ].join('\n');
+  return { subject, text, html };
+}
+
+module.exports = { invitationEmail, registrationAlertEmail, escapeHtml, plainLine };
