@@ -29,4 +29,25 @@ function checkPassword(password, { email = '' } = {}) {
   return problems;
 }
 
-module.exports = { MIN_LENGTH, MAX_LENGTH, checkPassword };
+// PINs are short, so the rule is about what people reach for first.
+const PIN_MIN = 4;
+const PIN_MAX = 6;
+const COMMON_PINS = new Set(['2580', '1357', '2468', '1004', '6969', '4200', '1980', '2000']);
+
+/** Returns problems with a step-up PIN; empty means acceptable. */
+function checkPin(pin) {
+  if (typeof pin !== 'string' || !/^\d+$/.test(pin)) return [`PIN must be ${PIN_MIN}-${PIN_MAX} digits.`];
+  if (pin.length < PIN_MIN || pin.length > PIN_MAX) return [`PIN must be ${PIN_MIN}-${PIN_MAX} digits.`];
+  const digits = [...pin].map(Number);
+  const step = (fn) => digits.slice(1).every((d, i) => fn(d, digits[i]));
+  const weak =
+    /^(\d)\1+$/.test(pin) || // 0000, 111111
+    step((d, p) => d === p + 1) || // 1234, 123456
+    step((d, p) => d === p - 1) || // 4321, 654321
+    (pin.length % 2 === 0 && pin === pin.slice(0, 2).repeat(pin.length / 2)) || // 1212, 121212
+    (pin.length === 6 && pin === pin.slice(0, 3).repeat(2)) || // 123123
+    COMMON_PINS.has(pin);
+  return weak ? ['That PIN is too easy to guess. Avoid repeats and runs like 1234.'] : [];
+}
+
+module.exports = { MIN_LENGTH, MAX_LENGTH, checkPassword, checkPin, PIN_MIN, PIN_MAX };

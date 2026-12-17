@@ -44,6 +44,16 @@ const app = express();
 // so req.ip is the caller as the outermost trusted proxy saw it.
 app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS ?? 2));
 app.use(cors());
+// Plain safety headers on every API answer; sign-in and account answers carry
+// tokens and personal details, so they are never stored by a browser or proxy.
+app.use('/api', (req, res, next) => {
+  res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
+  next();
+});
+app.use('/api/users', (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
 app.use(express.json());
 
 // Routes

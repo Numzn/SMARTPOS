@@ -12,6 +12,7 @@ const bcrypt = require('bcryptjs');
 const { ROLE_RANK } = require('../middleware/auth');
 const { getDiscountPolicy, canApplyDiscount } = require('./discountPolicy');
 const { staffMember } = require('./staff');
+const { reserveAttempt } = require('./approvalThrottle');
 
 const APPROVAL_TTL_MS = 3 * 60 * 1000; // 3 minutes — long enough to type a PIN, short enough not to become a standing credential.
 
@@ -64,6 +65,10 @@ async function requestApproval(db, { approverUserId, requesterUserId, credential
     throw err;
   }
 
+  // Every try is counted before anything is checked, and forgotten only if it turns out right,
+  // so a PIN cannot be guessed. Throws APPROVAL_LOCKED (429) once the limit is reached.
+  const attempt = await reserveAttempt({ requesterUserId, approverUserId });
+
   // The approver must work for THIS business, and what counts is the role they hold here.
   const approver = await staffMember(db, approverUserId);
   if (!approver || !approver.isActive || !(await isEligibleApprover(db, approver, actionType))) {
@@ -92,6 +97,7 @@ async function requestApproval(db, { approverUserId, requesterUserId, credential
     throw err;
   }
 
+  await attempt.release();
   return db.supervisorApproval.create({
     data: {
       approverUserId: approver.id,

@@ -55,8 +55,8 @@ const UsersPage = () => {
     if (!userData.name?.trim()) next.name = 'Name is required';
     if (!isEdit) {
       if (!userData.email?.trim()) next.email = 'Email is required';
-      if (!userData.password || userData.password.length < 8) {
-        next.password = 'Password must be at least 8 characters';
+      if (!userData.password || userData.password.length < 10) {
+        next.password = 'Password must be at least 10 characters';
       }
     }
     setErrors(next);

@@ -25,8 +25,8 @@ const ResetPasswordModal = ({ show, user, onClose, loading, onSubmit, issuedPass
 
   const handleSubmit = () => {
     if (mode === 'manual') {
-      if (!password || password.length < 8) {
-        setError('Password must be at least 8 characters');
+      if (!password || password.length < 10) {
+        setError('Password must be at least 10 characters');
         return;
       }
     }
@@ -137,7 +137,7 @@ const ResetPasswordModal = ({ show, user, onClose, loading, onSubmit, issuedPass
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               error={error}
-              hint="At least 8 characters"
+              hint="At least 10 characters, and not a common password"
             />
           )}
           {mode === 'generate' && error && <p className="text-red-600 text-xs">{error}</p>}

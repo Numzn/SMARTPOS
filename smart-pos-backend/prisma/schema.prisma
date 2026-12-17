@@ -568,6 +568,25 @@ enum CashierCartLineStatus {
   REVERSED
 }
 
+// One row per try at getting a supervisor sign-off (PIN or password), written
+// BEFORE the credential is checked and removed when it turns out right, so what
+// is left is the failed tries. Used to stop guessing: see lib/approvalThrottle.js.
+// No foreign keys to users on purpose: the trail must outlive account changes.
+model ApprovalAttempt {
+  id              String   @id @default(cuid())
+  tenantId        String
+  requesterUserId String
+  approverUserId  String
+  createdAt       DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, requesterUserId, createdAt])
+  @@index([tenantId, requesterUserId, approverUserId, createdAt])
+  @@index([createdAt])
+  @@map("approval_attempts")
+}
+
 // Short-lived, single-use, action-bound supervisor authorization. Deliberately
 // NOT a reusable credential — it authorizes exactly one specific action on
 // one specific session/target and is consumed atomically inside the same
@@ -2438,6 +2457,7 @@ model Tenant {
   cashierScanEvents CashierScanEvent[]
   cashierCartLines CashierCartLine[]
   supervisorApprovals SupervisorApproval[]
+  approvalAttempts    ApprovalAttempt[]
   invoices Invoice[]
   stockAdjustments StockAdjustment[]
   inventorys Inventory[]

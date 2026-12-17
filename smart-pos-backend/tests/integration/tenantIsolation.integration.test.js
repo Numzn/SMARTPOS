@@ -315,6 +315,6 @@ describe('the argument rewriting itself (pure)', () => {
     expect(scope.scoped.has('ZraCode')).toBe(false);
     expect(scope.scoped.has('Tenant')).toBe(false);
     expect(scope.scoped.has('TenantMembership')).toBe(false);
-    expect(scope.scoped.size).toBe(54);
+    expect(scope.scoped.size).toBe(55);
   });
 });

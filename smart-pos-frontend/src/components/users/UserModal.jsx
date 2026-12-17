@@ -66,7 +66,7 @@ const UserModal = ({ showModal, setShowModal, isEdit, userData, setUserData, err
             value={userData.password}
             onChange={set('password')}
             error={errors?.password}
-            hint="At least 8 characters. The user can change it after signing in."
+            hint="At least 10 characters, and not a common password. The user can change it after signing in."
           />
         )}
 

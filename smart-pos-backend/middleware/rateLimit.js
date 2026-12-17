@@ -26,4 +26,12 @@ const accountLimiter = rateLimit({
 
 const addressLimiter = rateLimit({ ...failedOnly, max: 300 });
 
-module.exports = { loginLimiter: [addressLimiter, accountLimiter] };
+// Changing a password asks for the current one, so someone holding a stolen
+// token could otherwise guess it. Failed tries only, per account.
+const passwordChangeLimiter = rateLimit({
+  ...failedOnly,
+  max: 5,
+  keyGenerator: (req) => `pw|${req.user?.userId || req.ip}`,
+});
+
+module.exports = { loginLimiter: [addressLimiter, accountLimiter], passwordChangeLimiter };

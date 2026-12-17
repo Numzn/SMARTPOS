@@ -10,17 +10,28 @@ const { authenticateToken, authenticateAccount, requireRole, requirePermission, 
 const { getAccountContext, memberOfTenant, findManagedUser, findStaffTarget, isProtectedFromCaller } = require('../lib/accountContext');
 const { roleOf, roleFromDecision, countOwners } = require('../lib/staff');
 const { getEffectivePermissions } = require('../lib/permissions');
-const { loginLimiter } = require('../middleware/rateLimit');
+const { loginLimiter, passwordChangeLimiter } = require('../middleware/rateLimit');
+const { checkPassword, checkPin } = require('../lib/passwordPolicy');
 const auditService = require('../services/auditService');
 
-const MIN_PASSWORD_LENGTH = 8;
 const VALID_ROLES = ['ADMIN', 'MANAGER', 'SUPERVISOR', 'CASHIER', 'VIEWER'];
-const MIN_PIN_LENGTH = 4;
 const MAX_PIN_LENGTH = 6;
 
 function generateTempPassword() {
   return crypto.randomBytes(9).toString('base64url'); // ~12 chars, URL-safe
 }
+
+/** Sends the password-rule problem as a 400 and returns true when there is one. */
+function rejectWeakPassword(res, password, email) {
+  const problems = checkPassword(password, { email });
+  if (!problems.length) return false;
+  res.status(400).json({ error: problems[0], code: 'WEAK_PASSWORD', details: problems });
+  return true;
+}
+
+// A real bcrypt hash to compare against when the email is unknown, so an unknown
+// address costs the same time as a known one.
+const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
 
 // Fire-and-forget audit logging — must never block or fail the request path.
 const safeAuditAuth = (userId, success, details) => {
@@ -116,9 +127,7 @@ router.post('/register', authenticateToken, requireRole('ADMIN'), async (req, re
       return res.status(400).json({ error: 'Email, name, and password are required' });
     }
 
-    if (password.length < MIN_PASSWORD_LENGTH) {
-      return res.status(400).json({ error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` });
-    }
+    if (rejectWeakPassword(res, password, email)) return;
 
     if (role && !VALID_ROLES.includes(role)) {
       return res.status(400).json({ error: `Invalid role: ${role}` });
@@ -193,12 +202,25 @@ router.post('/login', loginLimiter, async (req, res) => {
     // Accounts created through invitations are stored lower-cased; accept the
     // address however the person types it.
     const user =
-      (await prisma.user.findUnique({ where: { email } })) ||
+      (typeof email === 'string' && (await prisma.user.findUnique({ where: { email } }))) ||
       (typeof email === 'string' && email !== email.toLowerCase()
         ? await prisma.user.findUnique({ where: { email: email.toLowerCase() } })
         : null);
 
-    if (!user) {
+    // The password is always checked (against a dummy hash when the email is
+    // unknown), and only a person who has proved it learns that the account is
+    // switched off. Before this, an unknown email answered at once with one
+    // message and a deactivated account with another, before any password.
+    const isMatch = typeof password === 'string' && (await bcrypt.compare(password, user ? user.password : DUMMY_HASH));
+
+    if (!user || !isMatch) {
+      if (user) {
+        safeAuditAuth(user.id, false, {
+          ipAddress: req.ip,
+          userAgent: req.headers['user-agent'],
+          errorMessage: 'Invalid password',
+        });
+      }
       return res.status(400).json({
         error: 'Invalid email or password',
         code: 'INVALID_CREDENTIALS'
@@ -210,21 +232,6 @@ router.post('/login', loginLimiter, async (req, res) => {
       return res.status(403).json({
         error: 'Account is deactivated',
         code: 'ACCOUNT_DEACTIVATED'
-      });
-    }
-
-    // Check password
-    const isMatch = await bcrypt.compare(password, user.password);
-
-    if (!isMatch) {
-      safeAuditAuth(user.id, false, {
-        ipAddress: req.ip,
-        userAgent: req.headers['user-agent'],
-        errorMessage: 'Invalid password',
-      });
-      return res.status(400).json({
-        error: 'Invalid email or password',
-        code: 'INVALID_CREDENTIALS'
       });
     }
     
@@ -340,16 +347,12 @@ router.put('/profile', authenticateAccount, async (req, res) => {
 });
 
 // Change password
-router.put('/change-password', authenticateAccount, async (req, res) => {
+router.put('/change-password', authenticateAccount, passwordChangeLimiter, async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body;
     
     if (!currentPassword || !newPassword) {
       return res.status(400).json({ error: 'Current password and new password are required' });
-    }
-
-    if (newPassword.length < MIN_PASSWORD_LENGTH) {
-      return res.status(400).json({ error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` });
     }
 
     // Get current user
@@ -358,9 +361,13 @@ router.put('/change-password', authenticateAccount, async (req, res) => {
     });
     
     // Verify current password
-    const isMatch = await bcrypt.compare(currentPassword, user.password);
+    const isMatch = typeof currentPassword === 'string' && (await bcrypt.compare(currentPassword, user.password));
     if (!isMatch) {
       return res.status(400).json({ error: 'Current password is incorrect' });
+    }
+    if (rejectWeakPassword(res, newPassword, user.email)) return;
+    if (newPassword === currentPassword) {
+      return res.status(400).json({ error: 'Choose a password you have not used just now.', code: 'WEAK_PASSWORD' });
     }
     
     // Hash new password
@@ -760,9 +767,7 @@ router.post('/:id/reset-password', authenticateToken, requireRole('ADMIN'), asyn
     const suppliedPassword = req.body?.newPassword;
     const newPassword = suppliedPassword || generateTempPassword();
 
-    if (newPassword.length < MIN_PASSWORD_LENGTH) {
-      return res.status(400).json({ error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` });
-    }
+    if (suppliedPassword !== undefined && rejectWeakPassword(res, newPassword, existing.email)) return;
 
     const hashed = await bcrypt.hash(newPassword, 10);
     await prisma.user.update({ where: { id }, data: { password: hashed, tokenVersion: { increment: 1 } } });
@@ -812,10 +817,17 @@ router.post('/:id/pin', authenticateToken, requireRole('ADMIN'), async (req, res
     const existing = managed.user;
 
     const suppliedPin = req.body?.pin;
-    const newPin = suppliedPin || String(crypto.randomInt(0, 10 ** MAX_PIN_LENGTH)).padStart(MAX_PIN_LENGTH, '0');
+    let newPin = suppliedPin;
+    if (!newPin) {
+      // Pick a random PIN that is not an easy one.
+      do {
+        newPin = String(crypto.randomInt(0, 10 ** MAX_PIN_LENGTH)).padStart(MAX_PIN_LENGTH, '0');
+      } while (checkPin(newPin).length);
+    }
 
-    if (!/^\d+$/.test(newPin) || newPin.length < MIN_PIN_LENGTH || newPin.length > MAX_PIN_LENGTH) {
-      return res.status(400).json({ error: `PIN must be ${MIN_PIN_LENGTH}-${MAX_PIN_LENGTH} digits` });
+    const pinProblems = checkPin(String(newPin));
+    if (pinProblems.length) {
+      return res.status(400).json({ error: pinProblems[0], code: 'WEAK_PIN' });
     }
 
     const pinHash = await bcrypt.hash(newPin, 10);

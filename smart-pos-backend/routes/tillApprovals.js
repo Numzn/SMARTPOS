@@ -152,6 +152,16 @@ router.post('/approvals', authenticateToken, async (req, res) => {
     res.status(201).json({ approvalId: approval.id, expiresAt: approval.expiresAt });
   } catch (error) {
     console.error('Supervisor approval request failed:', error.message);
+    if (error.code === 'APPROVAL_LOCKED') {
+      res.set('Retry-After', String(error.retryAfter));
+      auditService.safeLog(auditService.eventTypes.PERMISSION_DENIED, {
+        ...auditService.contextFromReq(req),
+        entityType: 'SUPERVISOR_APPROVAL',
+        action: 'LOCKED',
+        description: `Supervisor approval refused: too many incorrect attempts by ${req.user.email || req.user.userId}`,
+        riskLevel: 'HIGH',
+      });
+    }
     res.status(error.status || 500).json({ error: error.message || 'Approval request failed', code: error.code });
   }
 });
