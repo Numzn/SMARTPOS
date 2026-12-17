@@ -22,9 +22,9 @@ async function ensureRolePermissionsSeeded() {
   for (const [role, permissions] of Object.entries(DEFAULT_PERMISSIONS)) {
     for (const permission of permissions) {
       const result = await prisma.rolePermission.upsert({
-        where: { role_permission: { role, permission } },
+        where: { tenantId_role_permission: { tenantId: 'tenant_legacy_default', role, permission } },
         update: {},
-        create: { role, permission, granted: true },
+        create: { tenantId: 'tenant_legacy_default', role, permission, granted: true },
       });
       if (result) created += 1;
     }

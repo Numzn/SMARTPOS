@@ -93,7 +93,7 @@ async function ensureCategory(name, description) {
 
 async function upsertProduct(seed, categoryId) {
   return prisma.product.upsert({
-    where: { sku: seed.sku },
+    where: { tenantId_sku: { tenantId: 'tenant_legacy_default', sku: seed.sku } },
     update: {
       name: seed.name,
       price: seed.price,

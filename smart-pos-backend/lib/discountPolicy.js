@@ -30,7 +30,9 @@ const DEFAULT_DISCOUNT_POLICY = {
  * prisma client or an active `tx`.
  */
 async function getDiscountPolicy(db = prisma) {
-  const profile = await db.businessProfile.findUnique({ where: { id: 'default' } });
+  const { profileIdFor, ORIGINAL_WORKSPACE } = require('./ensureBusinessProfile');
+  const { currentTenantId } = require('./tenantContext');
+  const profile = await db.businessProfile.findUnique({ where: { id: profileIdFor(currentTenantId() || ORIGINAL_WORKSPACE) } });
   const stored = profile?.discountPolicy && typeof profile.discountPolicy === 'object' ? profile.discountPolicy : {};
   return { ...DEFAULT_DISCOUNT_POLICY, ...stored };
 }

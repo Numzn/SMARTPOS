@@ -123,9 +123,11 @@ const DEFAULT_PERMISSIONS = {
 // PUT /api/settings/roles/:role instead of silently persisting a typo.
 const ALL_PERMISSIONS = [...new Set(Object.values(DEFAULT_PERMISSIONS).flat())].sort();
 
+const tenantContext = require('./tenantContext');
+
 const CACHE_TTL_MS = 60 * 1000;
-let cache = null; // Map<Role, string[]>
-let cacheLoadedAt = 0;
+// Each merchant has its own role -> permission matrix, so each has its own cache.
+const caches = new Map(); // tenantId -> { map: Map<Role, string[]>, loadedAt }
 
 async function loadFromDb() {
   const rows = await prisma.rolePermission.findMany({ where: { granted: true } });
@@ -147,19 +149,23 @@ async function loadFromDb() {
   return map;
 }
 
-async function refreshIfStale() {
-  if (cache && Date.now() - cacheLoadedAt < CACHE_TTL_MS) return;
-  cache = await loadFromDb();
-  cacheLoadedAt = Date.now();
+async function refreshIfStale(tenantId) {
+  const hit = caches.get(tenantId);
+  if (hit && Date.now() - hit.loadedAt < CACHE_TTL_MS) return hit.map;
+  const map = await tenantContext.runWithTenant(tenantId, loadFromDb);
+  caches.set(tenantId, { map, loadedAt: Date.now() });
+  return map;
 }
 
 /**
  * Effective permissions for a role, right now — DB-backed, cached. This is
  * what `authenticateToken` calls on every request.
  */
-async function getEffectivePermissions(role) {
-  await refreshIfStale();
-  return cache.get(role) || [];
+async function getEffectivePermissions(role, tenantId = tenantContext.currentTenantId()) {
+  // No merchant (a platform account, or nobody signed in) holds no business permissions.
+  if (!tenantId) return [];
+  const map = await refreshIfStale(tenantId);
+  return map.get(role) || [];
 }
 
 /**
@@ -169,8 +175,7 @@ async function getEffectivePermissions(role) {
  * across multiple server instances that didn't receive the invalidation.
  */
 function invalidatePermissionsCache() {
-  cache = null;
-  cacheLoadedAt = 0;
+  caches.clear();
 }
 
 async function listRolePermissions() {

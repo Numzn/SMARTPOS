@@ -7,11 +7,13 @@
  * state. Idempotent.
  */
 const prisma = require('./prisma');
+const { runAsSystem } = require('./tenantContext');
 
 async function ensureDefaultTenant(client = prisma) {
   const existing = await client.tenant.findFirst({ where: { isLegacyDataOwner: true } });
   if (existing) return existing;
-  const profile = await client.businessProfile.findUnique({ where: { id: 'default' } });
+  // Bootstrap of the original workspace: it reads the one pre-merchant profile row, unfiltered.
+  const profile = await runAsSystem('bootstrap original workspace', () => client.businessProfile.findUnique({ where: { id: 'default' } }));
   try {
     return await client.tenant.create({
       data: {

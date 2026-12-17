@@ -2,6 +2,7 @@ const jwt = require('jsonwebtoken');
 const prisma = require('../lib/prisma');
 const auditService = require('../services/auditService');
 const { DEFAULT_PERMISSIONS, getEffectivePermissions } = require('../lib/permissions');
+const { runWithTenant } = require('../lib/tenantContext');
 const { evaluateTenantAccess } = require('../lib/tenancy');
 const { newSessionId, isTokenRevoked } = require('../lib/sessions');
 
@@ -166,12 +167,16 @@ const buildAuthenticator = (enforceTenant) => async (req, res, next) => {
     // Tenant gate: re-read from the database on every request, so a
     // suspension or membership removal takes effect on the very next call.
     let tenantContext = {};
+    // The merchant this request acts for. Work out for every sign-in (so even
+    // identity-only routes tag their audit entries and read the right permission
+    // matrix), but only refuse the request on a failure when the route needs a workspace.
+    const requestedTenant = req.headers['x-tenant-id'];
+    const decision = evaluateTenantAccess(
+      user.tenantMemberships,
+      typeof requestedTenant === 'string' && requestedTenant ? requestedTenant : undefined
+    );
+    const scopeTenantId = decision.ok ? decision.tenantId : null;
     if (enforceTenant) {
-      const requestedTenant = req.headers['x-tenant-id'];
-      const decision = evaluateTenantAccess(
-        user.tenantMemberships,
-        typeof requestedTenant === 'string' && requestedTenant ? requestedTenant : undefined
-      );
       if (!decision.ok) {
         auditService.safeLog(auditService.eventTypes.UNAUTHORIZED_ACCESS, {
           userId: user.id,
@@ -196,15 +201,20 @@ const buildAuthenticator = (enforceTenant) => async (req, res, next) => {
     // this user's very next request — no re-login, no redeploy. branchId is
     // needed by shifts:recordMovement holders (Cashier) to find the
     // branch's currently active shift, since they no longer own one.
-    req.user = {
-      ...decoded,
-      role: user.role,
-      branchId: user.branchId || DEFAULT_BRANCH,
-      permissions: await getEffectivePermissions(user.role),
-      ...tenantContext,
+    // Everything this request does from here on, in any handler it reaches, runs
+    // for this one merchant (lib/tenantScope.js enforces it on every query).
+    const proceed = async () => {
+      req.user = {
+        ...decoded,
+        role: user.role,
+        branchId: user.branchId || DEFAULT_BRANCH,
+        permissions: await getEffectivePermissions(user.role, scopeTenantId),
+        ...tenantContext,
+      };
+      next();
     };
-
-    next();
+    if (scopeTenantId) await runWithTenant(scopeTenantId, proceed);
+    else await proceed();
   } catch (error) {
     if (error.name === 'TokenExpiredError') {
       return res.status(401).json({ 

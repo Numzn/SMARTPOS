@@ -10,22 +10,30 @@
  * holds exactly that one grant, so every later request is a 403.
  *
  * This applies the same idempotent upsert as seed.js (it never changes a row
- * that already exists) and nothing else: no users, branches or business
- * profile, which individual tests create for themselves.
+ * that already exists) for the original workspace, and nothing else: no users,
+ * branches or business profile, which individual tests create for themselves.
+ *
+ * It uses its own plain Prisma client rather than lib/prisma.js: this runs in
+ * the test runner's main process, outside any merchant context, and it names the
+ * workspace it seeds explicitly.
  */
-import prisma from '../../lib/prisma.js';
-import permissionsLib from '../../lib/permissions.js';
+import { createRequire } from 'node:module';
 
-const { DEFAULT_PERMISSIONS } = permissionsLib;
+const require = createRequire(import.meta.url);
+const { PrismaClient } = require('@prisma/client');
+const { DEFAULT_PERMISSIONS } = require('../../lib/permissions.js');
+
+const ORIGINAL_WORKSPACE = 'tenant_legacy_default';
 
 export default async function setup() {
+  const prisma = new PrismaClient();
   try {
     for (const [role, permissions] of Object.entries(DEFAULT_PERMISSIONS)) {
       for (const permission of permissions) {
         await prisma.rolePermission.upsert({
-          where: { role_permission: { role, permission } },
+          where: { tenantId_role_permission: { tenantId: ORIGINAL_WORKSPACE, role, permission } },
           update: {},
-          create: { role, permission, granted: true },
+          create: { tenantId: ORIGINAL_WORKSPACE, role, permission, granted: true },
         });
       }
     }

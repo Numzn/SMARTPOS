@@ -84,7 +84,7 @@ router.get('/profile', authenticateAccount, async (req, res) => {
     const account = await getAccountContext(user.id);
     res.json({
       ...user,
-      permissions: await getEffectivePermissions(user.role),
+      permissions: await getEffectivePermissions(user.role, account.decision.ok ? account.decision.tenantId : null),
       platform: account.platform,
       tenant: account.tenant,
       workspace: account.workspace,
@@ -272,7 +272,7 @@ router.post('/login', loginLimiter, async (req, res) => {
         email: user.email,
         name: user.name,
         role: user.role,
-        permissions: await getEffectivePermissions(user.role),
+        permissions: await getEffectivePermissions(user.role, account.decision.ok ? account.decision.tenantId : null),
         platform: account.platform,
         tenant: account.tenant,
       }

@@ -98,8 +98,8 @@ model Product {
   description String?
   price       Float
   cost        Float?
-  sku         String? @unique
-  barcode     String? @unique
+  sku         String?
+  barcode     String?
   isActive    Boolean @default(true)
   categoryId  String
 
@@ -272,7 +272,6 @@ model Sale {
   // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
   tenantId String @default("tenant_legacy_default")
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  @@unique([fiscalInvcNo])
   @@index([shiftId])
   @@index([registerId])
   @@index([tillId])
@@ -324,7 +323,6 @@ model Refund {
   tenantId String @default("tenant_legacy_default")
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
-  @@unique([fiscalInvcNo])
   @@index([originalSaleId])
   @@index([shiftId])
   @@index([tenantId])
@@ -620,7 +618,7 @@ enum SupervisorAuthMethod {
 // ZRA Invoice tracking model for full compliance
 model Invoice {
   id             String   @id @default(cuid())
-  invoiceNumber  String   @unique
+  invoiceNumber  String
   customerName   String
   customerTpin   String?
   totalAmount    Float
@@ -932,7 +930,6 @@ model RetrievedPurchase {
   tenantId String @default("tenant_legacy_default")
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
-  @@unique([spplrTpin, spplrBhfId, spplrInvcNo])
   @@index([branchId])
   @@index([tenantId])
   @@unique([tenantId, spplrTpin, spplrBhfId, spplrInvcNo])
@@ -1023,7 +1020,6 @@ model RetrievedImportItem {
   tenantId String @default("tenant_legacy_default")
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
-  @@unique([taskCd, itemSeq])
   @@index([branchId])
   @@index([decision])
   @@index([tenantId])
@@ -1035,7 +1031,7 @@ model RetrievedImportItem {
 model Branch {
   id                    String    @id @default(cuid())
   code                  String    @unique
-  bhfId                 String    @unique
+  bhfId                 String
   name                  String
   address               String
   phone                 String?
@@ -1083,7 +1079,6 @@ model Branch {
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
-  @@unique([tenantId, code])
   @@unique([tenantId, bhfId])
   @@map("branches")
 }
@@ -1095,7 +1090,7 @@ model Branch {
 // doesn't force a breaking schema change — see Till below).
 model Register {
   id        String   @id @default(cuid())
-  code      String   @unique // e.g. "REG-01"
+  code      String // e.g. "REG-01"
   name      String
   branchId  String
   isActive  Boolean  @default(true)
@@ -1126,7 +1121,7 @@ model Register {
 // Shift.openingFloat (pre-existing field), which can override this default.
 model Till {
   id                  String   @id @default(cuid())
-  code                String   @unique // e.g. "TILL-01"
+  code                String // e.g. "TILL-01"
   name                String
   registerId          String
   isActive            Boolean  @default(true)
@@ -1173,7 +1168,7 @@ model Till {
 // reset — re-add by hand if ever missing.
 model Shift {
   id          String      @id @default(cuid())
-  shiftNumber String      @unique // human-readable reference on X/Z reports
+  shiftNumber String // human-readable reference on X/Z reports
   branchId    String      @default("main")
   userId      String // cashier who opened the shift — unchanged meaning;
   // see ShiftCashier for who is *currently* operating it
@@ -1302,7 +1297,7 @@ model ShiftCashMovement {
 model ZReport {
   id                   String   @id @default(cuid())
   shiftId              String   @unique
-  zNumber              String   @unique // via nextSequentialNumber, same pattern as shiftNumber -> "Z-000184"
+  zNumber              String // via nextSequentialNumber, same pattern as shiftNumber -> "Z-000184"
   branchId             String
   cashierUserId        String // who worked the shift
   authorizedByUserId   String // the Supervisor+/Manager+ whose PIN authorized the close
@@ -1499,7 +1494,7 @@ enum SettlementBatchStatus {
 model Pump {
   id        String     @id @default(cuid())
   branchId  String     @default("main")
-  code      String     @unique // e.g. "PUMP-01"
+  code      String // e.g. "PUMP-01"
   name      String?
   status    PumpStatus @default(ACTIVE)
   createdAt DateTime   @default(now())
@@ -1528,7 +1523,7 @@ model Attendant {
   id            String          @id @default(cuid())
   branchId      String          @default("main")
   name          String
-  attendantCode String          @unique // badge/tag id, e.g. "ATT-014"
+  attendantCode String // badge/tag id, e.g. "ATT-014"
   status        AttendantStatus @default(ACTIVE)
   userId        String?         @unique
   createdAt     DateTime        @default(now())
@@ -1781,7 +1776,6 @@ model VsdcDevice {
   tenantId String @default("tenant_legacy_default")
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
-  @@unique([tpin, bhfId, dvcSrlNo])
   @@index([tenantId])
   @@unique([tenantId, tpin, bhfId, dvcSrlNo])
   @@map("vsdc_devices")
@@ -1866,9 +1860,9 @@ model AuditLog {
   hash         String
   createdAt    DateTime       @default(now())
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
-  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  // Owning merchant. Empty for events from before anyone is signed in (a failed login): those belong to the platform.
+  tenantId String?
+  tenant   Tenant? @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([timestamp])
   @@index([userId])
@@ -1975,7 +1969,6 @@ model RolePermission {
   tenantId String @default("tenant_legacy_default")
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
-  @@unique([role, permission])
   @@index([tenantId])
   @@unique([tenantId, role, permission])
   @@map("role_permissions")
@@ -2184,7 +2177,7 @@ model Supplier {
 // Receiving against it produces one or more GoodsReceivedNote records.
 model PurchaseOrder {
   id           String              @id @default(cuid())
-  poNumber     String              @unique
+  poNumber     String
   supplierId   String
   branchId     String              @default("main")
   status       PurchaseOrderStatus @default(DRAFT)
@@ -2243,7 +2236,7 @@ model PurchaseOrderItem {
 // (routes/purchaseOrders.js POST /:id/receive), never directly.
 model GoodsReceivedNote {
   id              String   @id @default(cuid())
-  grnNumber       String   @unique
+  grnNumber       String
   purchaseOrderId String?
   supplierId      String
   branchId        String   @default("main")
@@ -2310,7 +2303,7 @@ model GoodsReceivedNoteItem {
 // via the same FIFO batch consumption sales use, writes a RETURN_OUT movement.
 model SupplierReturn {
   id           String               @id @default(cuid())
-  returnNumber String               @unique
+  returnNumber String
   supplierId   String
   branchId     String               @default("main")
   status       SupplierReturnStatus @default(COMPLETED)

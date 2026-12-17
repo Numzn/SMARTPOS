@@ -3,6 +3,11 @@
  */
 
 const prisma = require('./prisma');
+const { currentTenantId, runWithTenant } = require('./tenantContext');
+
+// The original workspace keeps its historic row id; every other merchant's row is named after it.
+const ORIGINAL_WORKSPACE = 'tenant_legacy_default';
+const profileIdFor = (tenantId) => (tenantId === ORIGINAL_WORKSPACE ? 'default' : `profile_${tenantId}`);
 
 const DEFAULT_FOOTER_LINES = [
   'Thank you for shopping!',
@@ -10,28 +15,42 @@ const DEFAULT_FOOTER_LINES = [
   'For support call: +260 97 123 4567',
 ];
 
-async function ensureDefaultBusinessProfile() {
-  const tpin = process.env.BUSINESS_TPIN || '1000000000';
+/**
+ * Creates the merchant's receipt profile if it has none. With no merchant named
+ * (startup, the seed) it is the original workspace's.
+ */
+async function ensureDefaultBusinessProfile(tenantId = currentTenantId() || ORIGINAL_WORKSPACE) {
+  const original = tenantId === ORIGINAL_WORKSPACE;
+  // Another merchant starts from its own registered name and TPIN, never the demo store's.
+  const own = original ? null : await prisma.tenant.findUnique({ where: { id: tenantId } });
+  const tpin = original ? process.env.BUSINESS_TPIN || '1000000000' : (own && own.tpin) || '';
+  const tradingName = original
+    ? process.env.BUSINESS_TRADING_NAME || 'NUMZPAY DEMO STORE'
+    : (own && own.tradingName) || 'My business';
+  const id = profileIdFor(tenantId);
 
-  return prisma.businessProfile.upsert({
-    where: { id: 'default' },
-    update: {},
-    create: {
-      id: 'default',
-      tradingName: process.env.BUSINESS_TRADING_NAME || 'NUMZPAY DEMO STORE',
-      tpin,
-      logoUrl: process.env.BUSINESS_LOGO_URL || null,
-      footerLines: DEFAULT_FOOTER_LINES,
-      showPoweredBy: true,
-      receiptVersion: '1.0',
-    },
-  });
+  return runWithTenant(tenantId, () =>
+    prisma.businessProfile.upsert({
+      where: { id },
+      update: {},
+      create: {
+        id,
+        tradingName,
+        tpin,
+        logoUrl: original ? process.env.BUSINESS_LOGO_URL || null : null,
+        footerLines: DEFAULT_FOOTER_LINES,
+        showPoweredBy: true,
+        receiptVersion: '1.0',
+      },
+    })
+  );
 }
 
 async function getBusinessProfile() {
-  let profile = await prisma.businessProfile.findUnique({ where: { id: 'default' } });
+  const tenantId = currentTenantId() || ORIGINAL_WORKSPACE;
+  let profile = await prisma.businessProfile.findUnique({ where: { id: profileIdFor(tenantId) } });
   if (!profile) {
-    profile = await ensureDefaultBusinessProfile();
+    profile = await ensureDefaultBusinessProfile(tenantId);
   }
   return profile;
 }
@@ -39,5 +58,7 @@ async function getBusinessProfile() {
 module.exports = {
   ensureDefaultBusinessProfile,
   getBusinessProfile,
+  profileIdFor,
+  ORIGINAL_WORKSPACE,
   DEFAULT_FOOTER_LINES,
 };

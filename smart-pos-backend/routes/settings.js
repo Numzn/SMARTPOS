@@ -4,7 +4,7 @@ const prisma = require('../lib/prisma');
 const { authenticateToken, authenticateAccount, requirePermission, requireRole } = require('../middleware/auth');
 const { requirePlatformOwner } = require('../middleware/platform');
 const auditService = require('../services/auditService');
-const { getBusinessProfile, ensureDefaultBusinessProfile } = require('../lib/ensureBusinessProfile');
+const { getBusinessProfile, ensureDefaultBusinessProfile, profileIdFor } = require('../lib/ensureBusinessProfile');
 const { runDatabaseBackup } = require('../lib/backup');
 const { getDiscountPolicy } = require('../lib/discountPolicy');
 const { ALL_PERMISSIONS, listRolePermissions, setRolePermission } = require('../lib/permissions');
@@ -88,7 +88,7 @@ router.patch('/business', authenticateToken, requirePermission('settings:write')
     }
 
     const profile = await prisma.businessProfile.update({
-      where: { id: 'default' },
+      where: { id: profileIdFor(req.user.tenantId) },
       data,
     });
 

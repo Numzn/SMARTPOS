@@ -123,6 +123,10 @@ app.listen(PORT, HOST, () => {
   console.log(`   - ZRA: http://localhost:${PORT}/api/zra`);
   console.log(`   - Branches: http://localhost:${PORT}/api/branches`);
 
+  // The timers below look across every merchant on purpose (they repair or
+  // submit anything stuck), so each says so; see lib/tenantContext.js.
+  const { runAsSystem } = require('./lib/tenantContext');
+
   if (process.env.FISCAL_RECONCILE_ENABLED !== 'false') {
     const { reconcileStuckFiscalRecords } = require('./lib/fiscalReconcile');
     const intervalMs = parseInt(process.env.FISCAL_RECONCILE_INTERVAL_MS || '300000', 10);
@@ -153,7 +157,7 @@ app.listen(PORT, HOST, () => {
     const { reconcileReservedStock } = require('./lib/inventoryStock');
     const intervalMs = parseInt(process.env.STOCK_RECONCILE_INTERVAL_MS || '300000', 10);
     const runStockReconcile = () => {
-      reconcileReservedStock()
+      runAsSystem('reserved-stock reconciliation', () => reconcileReservedStock())
         .then(({ corrected, orphansCleared }) => {
           if (corrected || orphansCleared) {
             console.log(`🔧 Stock reservation reconcile: corrected ${corrected}, cleared ${orphansCleared} orphaned reservation(s)`);

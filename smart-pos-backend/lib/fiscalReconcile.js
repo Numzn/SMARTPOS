@@ -3,6 +3,7 @@
  */
 
 const prisma = require('./prisma');
+const { runAsSystem, runWithTenant } = require('./tenantContext');
 const vsdcService = require('../services/vsdcService');
 const {
   completeSaleAfterFiscalSuccess,
@@ -181,35 +182,30 @@ async function reconcileStuckFiscalRecords(options = {}) {
   const branchId = options.branchId ?? DEFAULT_BRANCH;
   const cutoff = reconciliationCutoff(windowMinutes);
 
-  const stuckSales = await prisma.sale.findMany({
-    where: {
-      status: 'FISCAL_SUBMITTING',
-      updatedAt: { lt: cutoff },
-    },
-    include: saleInclude,
-    take: batchSize,
-    orderBy: { updatedAt: 'asc' },
-  });
-
-  const stuckRefunds = await prisma.refund.findMany({
-    where: {
-      status: 'FISCAL_SUBMITTING',
-      updatedAt: { lt: cutoff },
-    },
-    include: refundInclude,
-    take: batchSize,
-    orderBy: { updatedAt: 'asc' },
-  });
-
-  const stuckPendingSales = await prisma.sale.findMany({
-    where: {
-      status: 'PENDING',
-      updatedAt: { lt: cutoff },
-    },
-    include: saleInclude,
-    take: batchSize,
-    orderBy: { updatedAt: 'asc' },
-  });
+  // Finding stuck records looks across every merchant, on purpose and read-only.
+  // Acting on each one (below) happens strictly inside that record's own merchant.
+  const { stuckSales, stuckRefunds, stuckPendingSales } = await runAsSystem('find stuck fiscal records', async () => ({
+    stuckSales: await prisma.sale.findMany({
+      where: { status: 'FISCAL_SUBMITTING', updatedAt: { lt: cutoff } },
+      include: saleInclude,
+      take: batchSize,
+      orderBy: { updatedAt: 'asc' },
+    }),
+    stuckRefunds: await prisma.refund.findMany({
+      where: { status: 'FISCAL_SUBMITTING', updatedAt: { lt: cutoff } },
+      include: refundInclude,
+      take: batchSize,
+      orderBy: { updatedAt: 'asc' },
+    }),
+    stuckPendingSales: await prisma.sale.findMany({
+      where: { status: 'PENDING', updatedAt: { lt: cutoff } },
+      include: saleInclude,
+      take: batchSize,
+      orderBy: { updatedAt: 'asc' },
+    }),
+  }));
+  // Run `fn` as the merchant that owns `record`.
+  const forOwner = (record, fn) => (record.tenantId ? runWithTenant(record.tenantId, fn) : fn());
 
   const results = {
     salesChecked: stuckSales.length,
@@ -228,7 +224,7 @@ async function reconcileStuckFiscalRecords(options = {}) {
 
   for (const sale of stuckSales) {
     try {
-      const action = await reconcileStuckSale(sale, { branchId });
+      const action = await forOwner(sale, () => reconcileStuckSale(sale, { branchId }));
       results.actions.push(action);
       console.log(`[Fiscal Reconcile] Sale ${sale.id}: ${action.action}`);
     } catch (err) {
@@ -239,7 +235,7 @@ async function reconcileStuckFiscalRecords(options = {}) {
 
   for (const sale of stuckPendingSales) {
     try {
-      const action = await reconcileStuckPendingSale(sale, { branchId });
+      const action = await forOwner(sale, () => reconcileStuckPendingSale(sale, { branchId }));
       results.actions.push(action);
       console.log(`[Fiscal Reconcile] Pending sale ${sale.id}: ${action.action}`);
     } catch (err) {
@@ -250,7 +246,7 @@ async function reconcileStuckFiscalRecords(options = {}) {
 
   for (const refund of stuckRefunds) {
     try {
-      const action = await reconcileStuckRefund(refund, { branchId });
+      const action = await forOwner(refund, () => reconcileStuckRefund(refund, { branchId }));
       results.actions.push(action);
       console.log(`[Fiscal Reconcile] Refund ${refund.id}: ${action.action}`);
     } catch (err) {

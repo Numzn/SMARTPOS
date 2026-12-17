@@ -12,5 +12,8 @@ module.exports = defineConfig({
     // rows (products/inventory) — run test files serially to avoid cross-file
     // interference, same reason validate-system.js runs as one sequential script.
     fileParallelism: false,
+    // The suite calls the database directly, with no signed-in request around it.
+    // Honoured only while vitest runs (lib/tenantContext.js); production never defaults.
+    env: { TENANT_TEST_FALLBACK: 'tenant_legacy_default' },
   },
 });

@@ -5,17 +5,20 @@ const jwt = require('jsonwebtoken');
 const { sessionManager } = require('../middleware/auth');
 const { getEffectivePermissions } = require('./permissions');
 const { newSessionId } = require('./sessions');
+const { getAccountContext } = require('./accountContext');
 
 async function issueToken(user, rememberMe = false) {
   const sid = newSessionId();
   const expiresIn = rememberMe ? '7d' : '24h';
+  const account = await getAccountContext(user.id);
+  const tenantId = account.decision && account.decision.ok ? account.decision.tenantId : null;
   const token = jwt.sign(
     {
       userId: user.id,
       email: user.email,
       role: user.role,
       // A snapshot for client display only; the server re-resolves it each request.
-      permissions: await getEffectivePermissions(user.role),
+      permissions: await getEffectivePermissions(user.role, tenantId),
       tv: user.tokenVersion,
       sid,
     },
