@@ -475,10 +475,20 @@ async function acceptInvitation(token, { name, password } = {}, req) {
       });
       userId = created.id;
     }
+    // The first administrator a company accepts becomes its Owner; later ones are administrators.
+    const alreadyOwned = await tx.tenantMembership.count({
+      where: { tenantId: inv.tenantId, role: 'OWNER', isActive: true },
+    });
+    const mine = await tx.tenantMembership.findUnique({
+      where: { userId_tenantId: { userId, tenantId: inv.tenantId } },
+      select: { role: true },
+    });
+    const grant = mine && mine.role === 'OWNER' ? 'OWNER' : alreadyOwned ? 'TENANT_ADMIN' : 'OWNER';
+    // An Owner works as an administrator, whatever their account-level role is elsewhere.
     await tx.tenantMembership.upsert({
       where: { userId_tenantId: { userId, tenantId: inv.tenantId } },
-      create: { userId, tenantId: inv.tenantId, role: 'TENANT_ADMIN', isActive: true },
-      update: { role: 'TENANT_ADMIN', isActive: true },
+      create: { userId, tenantId: inv.tenantId, role: grant, staffRole: 'ADMIN', isActive: true },
+      update: { role: grant, staffRole: 'ADMIN', isActive: true },
     });
     await tx.adminInvitation.update({ where: { id: inv.id }, data: { acceptedUserId: userId } });
     await platformAudit.record(tx, {
@@ -655,7 +665,9 @@ async function getTenantDetail(id) {
       userId: m.user.id,
       email: m.user.email,
       name: m.user.name,
-      role: m.role,
+      // Owners are reported as company administrators (what the console already shows), plus a flag.
+      role: m.role === 'OWNER' ? 'TENANT_ADMIN' : m.role,
+      isOwner: m.role === 'OWNER',
       userRole: m.user.role,
       isActive: m.isActive && m.user.isActive,
       lastLoginAt: m.user.lastLoginAt,
@@ -711,7 +723,7 @@ async function overview() {
     prisma.tenant.count({ where: { createdAt: { gte: weekAgo } } }),
     // Provisioned customers whose first administrator has not accepted yet.
     prisma.tenant.count({
-      where: { status: 'ACTIVE', isLegacyDataOwner: false, memberships: { none: { role: 'TENANT_ADMIN', isActive: true } } },
+      where: { status: 'ACTIVE', isLegacyDataOwner: false, memberships: { none: { role: { in: ['OWNER', 'TENANT_ADMIN'] }, isActive: true } } },
     }),
     prisma.customerRegistration.findMany({
       where: { status: 'PENDING' },

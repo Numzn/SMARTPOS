@@ -6,6 +6,7 @@
 
 const prisma = require('../prisma');
 const { DEFAULT_BRANCH } = require('../inventoryStock');
+const { staffMember } = require('../staff');
 
 const VALID_ATTENDANT_STATUSES = ['ACTIVE', 'INACTIVE'];
 
@@ -29,7 +30,8 @@ async function createAttendant({ name, attendantCode, branchId = DEFAULT_BRANCH,
   }
 
   if (userId) {
-    const user = await prisma.user.findUnique({ where: { id: userId } });
+    // Only a person who works for this business can be linked to one of its attendants.
+    const user = await staffMember(prisma, userId);
     if (!user) {
       const err = new Error('User not found');
       err.status = 400;

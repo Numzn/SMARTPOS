@@ -4,6 +4,7 @@ const auditService = require('../services/auditService');
 const { DEFAULT_PERMISSIONS, getEffectivePermissions } = require('../lib/permissions');
 const { runWithTenant } = require('../lib/tenantContext');
 const { evaluateTenantAccess } = require('../lib/tenancy');
+const { roleFromDecision } = require('../lib/staff');
 const { newSessionId, isTokenRevoked } = require('../lib/sessions');
 
 const DEFAULT_BRANCH = 'main';
@@ -134,6 +135,7 @@ const buildAuthenticator = (enforceTenant) => async (req, res, next) => {
           where: { isActive: true },
           select: {
             role: true,
+            staffRole: true,
             isActive: true,
             createdAt: true,
             tenant: { select: { id: true, slug: true, status: true, isLegacyDataOwner: true } },
@@ -203,12 +205,15 @@ const buildAuthenticator = (enforceTenant) => async (req, res, next) => {
     // branch's currently active shift, since they no longer own one.
     // Everything this request does from here on, in any handler it reaches, runs
     // for this one merchant (lib/tenantScope.js enforces it on every query).
+    // The role is the one this person holds IN THIS BUSINESS (their membership),
+    // falling back to the account-level role for older rows.
+    const effectiveRole = roleFromDecision(decision, user.role);
     const proceed = async () => {
       req.user = {
         ...decoded,
-        role: user.role,
+        role: effectiveRole,
         branchId: user.branchId || DEFAULT_BRANCH,
-        permissions: await getEffectivePermissions(user.role, scopeTenantId),
+        permissions: await getEffectivePermissions(effectiveRole, scopeTenantId),
         ...tenantContext,
       };
       next();

@@ -13,6 +13,7 @@ const {
 } = require('./inventoryStock');
 const { assertRegisteredProducts } = require('./productRegistration');
 const { consumeApproval } = require('./approval');
+const { staffMember } = require('./staff');
 const { getDiscountPolicy, canApplyDiscount, canRequestDiscount } = require('./discountPolicy');
 const zraInvoiceService = require('../services/zraInvoice');
 const vsdcService = require('../services/vsdcService');
@@ -294,7 +295,7 @@ async function createPendingSale(body) {
     // considered.
     let approvalRequired = false;
     if (combinedDiscount > 0) {
-      const applicant = await tx.user.findUnique({ where: { id: parsed.userId }, select: { role: true } });
+      const applicant = await staffMember(tx, parsed.userId);
       const policy = await getDiscountPolicy(tx);
 
       if (!canApplyDiscount(applicant?.role, policy)) {

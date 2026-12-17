@@ -7,7 +7,8 @@ const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const prisma = require('../lib/prisma');
 const { authenticateToken, authenticateAccount, requireRole, requirePermission, sessionManager } = require('../middleware/auth');
-const { getAccountContext, memberOfTenant, findManagedUser } = require('../lib/accountContext');
+const { getAccountContext, memberOfTenant, findManagedUser, findStaffTarget, isProtectedFromCaller } = require('../lib/accountContext');
+const { roleOf, roleFromDecision, countOwners } = require('../lib/staff');
 const { getEffectivePermissions } = require('../lib/permissions');
 const { loginLimiter } = require('../middleware/rateLimit');
 const auditService = require('../services/auditService');
@@ -37,25 +38,32 @@ async function companyUserIds(tenantId) {
 // Get all users (protected route - Admin only)
 router.get('/', authenticateToken, requireRole('ADMIN'), async (req, res) => {
   try {
-    const users = await prisma.user.findMany({
-      // Tenant isolation: users are a global identity table, so a company
-      // admin only ever lists the people who are members of THEIR company.
-      where: memberOfTenant(req.user.tenantId),
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        role: true,
-        // isActive and lastLoginAt were missing, which made the list unable to
-        // show who is deactivated even though PUT /:id can set it — an admin
-        // could disable an account and see no evidence of it afterwards.
-        isActive: true,
-        lastLoginAt: true,
-        createdAt: true,
-        updatedAt: true
+    // Tenant isolation: users are a global identity table, so a company
+    // admin only ever lists the people who are members of THEIR company, each
+    // with the role they hold in it.
+    const memberships = await prisma.tenantMembership.findMany({
+      where: { tenantId: req.user.tenantId, isActive: true },
+      include: {
+        user: {
+          select: {
+            id: true,
+            email: true,
+            name: true,
+            role: true,
+            // isActive and lastLoginAt were missing, which made the list unable to
+            // show who is deactivated even though PUT /:id can set it — an admin
+            // could disable an account and see no evidence of it afterwards.
+            isActive: true,
+            lastLoginAt: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+        },
       },
-      orderBy: [{ isActive: 'desc' }, { createdAt: 'desc' }]
     });
+    const users = memberships
+      .map((m) => ({ ...m.user, role: roleOf(m, m.user.role), isOwner: m.role === 'OWNER' }))
+      .sort((a, b) => Number(b.isActive) - Number(a.isActive) || new Date(b.createdAt) - new Date(a.createdAt));
     res.json(users);
   } catch (error) {
     console.error('Error fetching users:', error);
@@ -82,9 +90,12 @@ router.get('/profile', authenticateAccount, async (req, res) => {
     }
     
     const account = await getAccountContext(user.id);
+    const role = roleFromDecision(account.decision, user.role);
     res.json({
       ...user,
-      permissions: await getEffectivePermissions(user.role, account.decision.ok ? account.decision.tenantId : null),
+      role,
+      isOwner: account.decision.ok && account.decision.membership.role === 'OWNER',
+      permissions: await getEffectivePermissions(role, account.decision.ok ? account.decision.tenantId : null),
       platform: account.platform,
       tenant: account.tenant,
       workspace: account.workspace,
@@ -134,7 +145,7 @@ router.post('/register', authenticateToken, requireRole('ADMIN'), async (req, re
         role,
         // New staff belong to the creating admin's company only.
         tenantMemberships: {
-          create: { tenantId: req.user.tenantId, role: role === 'ADMIN' ? 'TENANT_ADMIN' : 'MEMBER' },
+          create: { tenantId: req.user.tenantId, role: role === 'ADMIN' ? 'TENANT_ADMIN' : 'MEMBER', staffRole: role },
         },
       },
       select: {
@@ -246,6 +257,8 @@ router.post('/login', loginLimiter, async (req, res) => {
     }
 
     const { token, sessionId, expiresIn } = await issueToken(user, rememberMe);
+    // The role this person holds in the business they signed in to.
+    const roleHere = roleFromDecision(account.decision, user.role);
     
     // Update last login
     await prisma.user.update({
@@ -257,7 +270,7 @@ router.post('/login', loginLimiter, async (req, res) => {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
       sessionId,
-      userRole: user.role,
+      userRole: roleHere,
       loginMethod: 'password',
       rememberMe,
     });
@@ -271,8 +284,9 @@ router.post('/login', loginLimiter, async (req, res) => {
         id: user.id,
         email: user.email,
         name: user.name,
-        role: user.role,
-        permissions: await getEffectivePermissions(user.role, account.decision.ok ? account.decision.tenantId : null),
+        role: roleHere,
+        isOwner: account.decision.ok && account.decision.membership.role === 'OWNER',
+        permissions: await getEffectivePermissions(roleHere, account.decision.ok ? account.decision.tenantId : null),
         platform: account.platform,
         tenant: account.tenant,
       }
@@ -519,25 +533,29 @@ router.get('/permissions', authenticateToken, (req, res) => {
 // so this wildcard segment can never shadow /profile, /sessions, etc.
 router.get('/:id', authenticateToken, requireRole('ADMIN'), async (req, res) => {
   try {
-    const user = await prisma.user.findFirst({
-      where: { id: req.params.id, ...memberOfTenant(req.user.tenantId) },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        role: true,
-        isActive: true,
-        lastLoginAt: true,
-        createdAt: true,
-        updatedAt: true,
+    const membership = await prisma.tenantMembership.findFirst({
+      where: { userId: req.params.id, tenantId: req.user.tenantId, isActive: true },
+      include: {
+        user: {
+          select: {
+            id: true,
+            email: true,
+            name: true,
+            role: true,
+            isActive: true,
+            lastLoginAt: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+        },
       },
     });
 
-    if (!user) {
+    if (!membership) {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    res.json(user);
+    res.json({ ...membership.user, role: roleOf(membership, membership.user.role), isOwner: membership.role === 'OWNER' });
   } catch (error) {
     console.error('Error fetching user:', error);
     res.status(500).json({ error: 'Failed to fetch user' });
@@ -555,30 +573,90 @@ router.put('/:id', authenticateToken, requireRole('ADMIN'), async (req, res) => 
       return res.status(400).json({ error: `Invalid role: ${role}` });
     }
 
-    const managed = await findManagedUser(id, req.user.tenantId);
-    if (managed.error) {
-      return res.status(managed.status).json({ error: managed.error, code: managed.code });
+    // A role belongs to the person's membership of THIS company, so changing it
+    // (or removing them from it) is safe even when they also work elsewhere.
+    // Their name is part of the shared sign-in and stays off limits then.
+    const target = await findStaffTarget(id, req.user.tenantId);
+    if (target.error) {
+      return res.status(target.status).json({ error: target.error, code: target.code });
     }
-    const existing = managed.user;
+    const { user: existing, membership, shared } = target;
+    const targetIsOwner = membership.role === 'OWNER';
+    const existingRole = roleOf(membership, existing.role);
 
+    if (targetIsOwner && req.user.tenantRole !== 'OWNER') {
+      return res.status(403).json({ error: 'Only an owner can change an owner.', code: 'OWNER_PROTECTED' });
+    }
     if (id === req.user.userId && isActive === false) {
       return res.status(400).json({ error: 'You cannot deactivate your own account' });
     }
+    if (targetIsOwner && role !== undefined && role !== 'ADMIN') {
+      return res.status(409).json({
+        error: 'An owner always works as an administrator. Remove their ownership first.',
+        code: 'OWNER_ROLE_FIXED',
+      });
+    }
+    if (name !== undefined && shared) {
+      return res.status(403).json({
+        error: 'This person belongs to more than one company, so only they can change their name.',
+        code: 'SHARED_IDENTITY',
+      });
+    }
 
-    const data = {};
-    if (role !== undefined) data.role = role;
-    if (isActive !== undefined) data.isActive = isActive;
-    // So that reactivating later does not revive old tokens.
-    if (isActive === false) data.tokenVersion = { increment: 1 };
-    if (name !== undefined) data.name = name;
+    const membershipData = {};
+    const userData = {};
+    if (role !== undefined) {
+      membershipData.staffRole = role;
+      if (!targetIsOwner) membershipData.role = role === 'ADMIN' ? 'TENANT_ADMIN' : 'MEMBER';
+      // Keep the account-level role in step only while this is the person's one company.
+      if (!shared) userData.role = role;
+    }
+    if (isActive !== undefined) {
+      if (shared) {
+        // Another company still relies on this sign-in: only take them out of THIS one.
+        membershipData.isActive = isActive;
+      } else {
+        userData.isActive = isActive;
+        // So that reactivating later does not revive old tokens.
+        if (isActive === false) userData.tokenVersion = { increment: 1 };
+      }
+    }
+    if (name !== undefined) userData.name = name;
 
-    const user = await prisma.user.update({
-      where: { id },
-      data,
-      select: { id: true, email: true, name: true, role: true, isActive: true, updatedAt: true },
+    let user;
+    let ownerRefused = false;
+    await prisma.$transaction(async (tx) => {
+      if (targetIsOwner && isActive === false) {
+        // Lock this company's owners so two people cannot remove the last two at once.
+        await tx.$queryRaw`SELECT id FROM tenant_memberships WHERE "tenantId" = ${req.user.tenantId} AND role = 'OWNER' FOR UPDATE`;
+        if ((await countOwners(tx, req.user.tenantId)) <= 1) {
+          ownerRefused = true;
+          return;
+        }
+      }
+      if (Object.keys(membershipData).length) {
+        await tx.tenantMembership.update({ where: { id: membership.id }, data: membershipData });
+      }
+      user = await tx.user.update({
+        where: { id },
+        data: userData,
+        select: { id: true, email: true, name: true, role: true, isActive: true, updatedAt: true },
+      });
     });
+    if (ownerRefused) {
+      return res.status(409).json({
+        error: 'Every company needs at least one active owner. Make someone else an owner first.',
+        code: 'LAST_OWNER',
+      });
+    }
+    // What the caller sees is the person's role in this company.
+    user = {
+      ...user,
+      role: role !== undefined ? role : existingRole,
+      isActive: isActive !== undefined ? isActive : existing.isActive,
+    };
 
-    if (isActive === false) {
+    if (isActive === false && !shared) {
       // authenticateToken already blocks a deactivated user on their next
       // request via the isActive DB check — this just keeps the in-memory
       // sessions list from showing stale "active" entries for them.
@@ -592,7 +670,7 @@ router.put('/:id', authenticateToken, requireRole('ADMIN'), async (req, res) => 
       entityType: 'USER',
       entityId: user.id,
       action: 'ADMIN_UPDATE',
-      oldValues: { role: existing.role, isActive: existing.isActive, name: existing.name },
+      oldValues: { role: existingRole, isActive: existing.isActive, name: existing.name },
       newValues: { role: user.role, isActive: user.isActive, name: user.name },
       description: `User ${user.email} updated by admin (role=${user.role}, isActive=${user.isActive})`,
       riskLevel: isActive === false ? 'MEDIUM' : 'LOW',
@@ -605,6 +683,65 @@ router.put('/:id', authenticateToken, requireRole('ADMIN'), async (req, res) => 
   }
 });
 
+/**
+ * POST /api/users/:id/ownership  { owner: true | false }
+ *
+ * Grants or removes ownership of the company. Only an owner may do this, and a
+ * company can never be left without one. Owners always work as administrators.
+ */
+router.post('/:id/ownership', authenticateToken, requireRole('ADMIN'), async (req, res) => {
+  try {
+    if (req.user.tenantRole !== 'OWNER') {
+      return res.status(403).json({ error: 'Only an owner can grant or remove ownership.', code: 'OWNER_ONLY' });
+    }
+    const { owner } = req.body || {};
+    if (typeof owner !== 'boolean') {
+      return res.status(400).json({ error: 'owner must be true or false', code: 'INVALID_INPUT' });
+    }
+    const target = await findStaffTarget(req.params.id, req.user.tenantId);
+    if (target.error) return res.status(target.status).json({ error: target.error, code: target.code });
+    const { user: person, membership } = target;
+    if (!person.isActive) {
+      return res.status(400).json({ error: 'This account is deactivated.', code: 'ACCOUNT_DEACTIVATED' });
+    }
+
+    let refused = false;
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM tenant_memberships WHERE "tenantId" = ${req.user.tenantId} AND role = 'OWNER' FOR UPDATE`;
+      if (owner) {
+        await tx.tenantMembership.update({ where: { id: membership.id }, data: { role: 'OWNER', staffRole: 'ADMIN' } });
+      } else if (membership.role === 'OWNER') {
+        if ((await countOwners(tx, req.user.tenantId)) <= 1) {
+          refused = true;
+          return;
+        }
+        await tx.tenantMembership.update({ where: { id: membership.id }, data: { role: 'TENANT_ADMIN', staffRole: 'ADMIN' } });
+      }
+    });
+    if (refused) {
+      return res.status(409).json({
+        error: 'Every company needs at least one owner. Make someone else an owner first.',
+        code: 'LAST_OWNER',
+      });
+    }
+
+    auditService.safeLog(auditService.eventTypes.USER_UPDATE, {
+      ...auditService.contextFromReq(req),
+      entityType: 'USER',
+      entityId: person.id,
+      action: owner ? 'OWNERSHIP_GRANTED' : 'OWNERSHIP_REMOVED',
+      oldValues: { isOwner: membership.role === 'OWNER' },
+      newValues: { isOwner: owner },
+      description: `${owner ? 'Ownership granted to' : 'Ownership removed from'} ${person.email}`,
+      riskLevel: 'HIGH',
+    });
+    res.json({ message: owner ? 'Ownership granted' : 'Ownership removed', userId: person.id, isOwner: owner });
+  } catch (error) {
+    console.error('Error changing ownership:', error);
+    res.status(500).json({ error: 'Failed to change ownership' });
+  }
+});
+
 // Admin: reset another user's password — generates a one-time temporary
 // password when the admin doesn't supply one, and invalidates their
 // existing sessions so the reset actually forces re-authentication.
@@ -614,6 +751,9 @@ router.post('/:id/reset-password', authenticateToken, requireRole('ADMIN'), asyn
     const managed = await findManagedUser(id, req.user.tenantId);
     if (managed.error) {
       return res.status(managed.status).json({ error: managed.error, code: managed.code });
+    }
+    if (await isProtectedFromCaller(req, id)) {
+      return res.status(403).json({ error: 'Only an owner can do this to an owner.', code: 'OWNER_PROTECTED' });
     }
     const existing = managed.user;
 
@@ -665,6 +805,9 @@ router.post('/:id/pin', authenticateToken, requireRole('ADMIN'), async (req, res
     const managed = await findManagedUser(id, req.user.tenantId);
     if (managed.error) {
       return res.status(managed.status).json({ error: managed.error, code: managed.code });
+    }
+    if (await isProtectedFromCaller(req, id)) {
+      return res.status(403).json({ error: 'Only an owner can do this to an owner.', code: 'OWNER_PROTECTED' });
     }
     const existing = managed.user;
 

@@ -3,6 +3,7 @@ const router = express.Router();
 const prisma = require('../lib/prisma');
 const { authenticateToken, ROLE_RANK } = require('../middleware/auth');
 const { requestApproval } = require('../lib/approval');
+const { listStaff } = require('../lib/staff');
 const { getDiscountPolicy, canApplyDiscount, canRequestDiscount } = require('../lib/discountPolicy');
 const auditService = require('../services/auditService');
 
@@ -37,12 +38,9 @@ router.get('/discount-policy', authenticateToken, async (req, res) => {
  */
 router.get('/approvers', authenticateToken, async (req, res) => {
   try {
-    const approvers = await prisma.user.findMany({
-      where: { role: { in: APPROVER_ROLES }, isActive: true },
-      select: { id: true, name: true, role: true },
-      orderBy: { name: 'asc' },
-    });
-    res.json({ approvers });
+    // Only people who work for THIS business, by the role they hold in it.
+    const people = await listStaff({ roles: APPROVER_ROLES });
+    res.json({ approvers: people.map(({ id, name, role }) => ({ id, name, role })) });
   } catch (error) {
     console.error('Error listing approvers:', error.message);
     res.status(500).json({ error: 'Failed to list approvers' });

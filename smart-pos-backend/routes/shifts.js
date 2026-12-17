@@ -24,6 +24,7 @@ const {
   getCurrentOperatingShiftForUser,
 } = require('../lib/shift');
 const { submitDeclaration } = require('../lib/cashierDeclaration');
+const { listStaff } = require('../lib/staff');
 const { createAdjustment, listAdjustments } = require('../lib/shiftAdjustment');
 const { listRegisters } = require('../lib/register');
 const { authenticateToken, requirePermission, requireAnyPermission } = require('../middleware/auth');
@@ -337,11 +338,7 @@ router.get('/by-till/:tillId', authenticateToken, requirePermission('shifts:oper
  */
 router.get('/handover-candidates', authenticateToken, requirePermission('shifts:operate'), async (req, res) => {
   try {
-    const candidates = await prisma.user.findMany({
-      where: { role: { in: HANDOVER_ELIGIBLE_ROLES }, isActive: true, id: { not: req.user.userId } },
-      select: { id: true, name: true, email: true, role: true },
-      orderBy: { name: 'asc' },
-    });
+    const candidates = await listStaff({ roles: HANDOVER_ELIGIBLE_ROLES, excludeUserId: req.user.userId });
     res.json({ candidates });
   } catch (error) {
     console.error('Error listing handover candidates:', error);

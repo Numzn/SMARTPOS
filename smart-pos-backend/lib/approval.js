@@ -11,6 +11,7 @@
 const bcrypt = require('bcryptjs');
 const { ROLE_RANK } = require('../middleware/auth');
 const { getDiscountPolicy, canApplyDiscount } = require('./discountPolicy');
+const { staffMember } = require('./staff');
 
 const APPROVAL_TTL_MS = 3 * 60 * 1000; // 3 minutes — long enough to type a PIN, short enough not to become a standing credential.
 
@@ -63,7 +64,8 @@ async function requestApproval(db, { approverUserId, requesterUserId, credential
     throw err;
   }
 
-  const approver = await db.user.findUnique({ where: { id: approverUserId } });
+  // The approver must work for THIS business, and what counts is the role they hold here.
+  const approver = await staffMember(db, approverUserId);
   if (!approver || !approver.isActive || !(await isEligibleApprover(db, approver, actionType))) {
     const err = new Error(
       actionType === 'ORDER_DISCOUNT'

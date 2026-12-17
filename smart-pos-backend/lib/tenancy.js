@@ -55,7 +55,7 @@ function evaluateTenantAccess(memberships, requestedTenantId) {
   function judge(m) {
     if (m.tenant.status !== 'ACTIVE') return fail('TENANT_SUSPENDED');
     if (!m.tenant.isLegacyDataOwner) return fail('WORKSPACE_NOT_AVAILABLE');
-    return { ok: true, membership: m, tenant: m.tenant, tenantId: m.tenant.id, tenantRole: m.role };
+    return { ok: true, membership: m, tenant: m.tenant, tenantId: m.tenant.id, tenantRole: m.role, staffRole: m.staffRole || null };
   }
 }
 

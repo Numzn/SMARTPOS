@@ -366,7 +366,7 @@ describe('administrator invitations', () => {
     expect(user.password).not.toBe(pw);
     expect(await bcrypt.compare(pw, user.password)).toBe(true);
     const membership = await prisma.tenantMembership.findUnique({ where: { userId_tenantId: { userId: user.id, tenantId: tenant.id } } });
-    expect(membership).toMatchObject({ role: 'TENANT_ADMIN', isActive: true });
+    expect(membership).toMatchObject({ role: 'OWNER', staffRole: 'ADMIN', isActive: true });
     expect(await prisma.branch.count()).toBe(branches);
 
     const used = await prisma.adminInvitation.findUnique({ where: { tokenHash: hashToken(invitation.token) } });
@@ -440,7 +440,7 @@ describe('administrator invitations', () => {
     expect(after.role).toBe('MANAGER');
     expect(await prisma.user.count({ where: { email: existing.email } })).toBe(1);
     const m = await prisma.tenantMembership.findUnique({ where: { userId_tenantId: { userId: existing.id, tenantId: tenant.id } } });
-    expect(m.role).toBe('TENANT_ADMIN');
+    expect(m.role).toBe('OWNER');
   });
 
   it('a platform account cannot also become a company administrator', async () => {
@@ -625,7 +625,10 @@ describe('tenant isolation of the shared user table', () => {
     const { user: shared } = await otherTenantMember({ alsoLegacy: true });
     expect((await request(app).get(`/api/users/${shared.id}`).set(auth(admin))).status).toBe(200);
     for (const res of [
-      await request(app).put(`/api/users/${shared.id}`).set(auth(admin)).send({ isActive: false }),
+      // Their name is part of the shared sign-in. (Their role and standing in THIS
+      // company can be changed - see staffRoles.integration.test.js - since that
+      // cannot reach the other company.)
+      await request(app).put(`/api/users/${shared.id}`).set(auth(admin)).send({ name: 'Hijacked' }),
       await request(app).post(`/api/users/${shared.id}/reset-password`).set(auth(admin)).send({ newPassword: 'hijacked-pass-1' }),
       await request(app).post(`/api/users/${shared.id}/pin`).set(auth(admin)).send({ pin: '1234' }),
     ]) {

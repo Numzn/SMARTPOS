@@ -2378,7 +2378,11 @@ enum RegistrationSource {
   MANUAL
 }
 
+// OWNER: the person(s) who own the business account. At least one per business.
+// Owners always work as ADMIN, may grant or remove ownership, and cannot be
+// changed or locked out by other administrators.
 enum MembershipRole {
+  OWNER
   TENANT_ADMIN
   MEMBER
 }
@@ -2515,6 +2519,10 @@ model TenantMembership {
   userId    String
   tenantId  String
   role      MembershipRole @default(MEMBER)
+  // What this person may do IN THIS BUSINESS (the permission matrix row they
+  // use). One login can hold a different role in each business. Null means
+  // "use the account-level User.role", which keeps older rows working.
+  staffRole Role?
   isActive  Boolean        @default(true)
   createdAt DateTime       @default(now())
 
