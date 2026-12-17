@@ -4,6 +4,8 @@ module.exports = defineConfig({
   test: {
     environment: 'node',
     globals: false,
+    // Seeds the role -> permission matrix on a migrate-only database (see the file).
+    globalSetup: ['./tests/helpers/globalSetup.js'],
     testTimeout: 15000,
     hookTimeout: 30000,
     // Integration tests share one Postgres connection pool and mutate shared
