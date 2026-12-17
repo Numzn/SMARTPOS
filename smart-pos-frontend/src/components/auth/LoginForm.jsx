@@ -71,7 +71,7 @@ const LoginForm = () => {
         </div>
         <div className="space-y-4 text-sm">
           <p className="text-gray-500 leading-relaxed">
-            Embedded retail terminal. Inventory, sales, and ZRA smart invoice compliance in one
+            Point of sale for retail shops. Sales, receipts, stock and cash drawers in one
             system.
           </p>
           <div className="font-mono text-xs text-gray-600 border border-white/10 rounded p-3 bg-black/20">

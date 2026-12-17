@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-d
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import LoginForm from './components/auth/LoginForm';
 import ProtectedRoute from './components/auth/ProtectedRoute';
+import LandingGate from './components/auth/LandingGate';
 import MainLayout from './components/layout/MainLayout';
 import { getHomeRouteForUser } from './lib/roleHome';
 import PlatformRoute from './components/platform/PlatformRoute';
@@ -101,9 +102,11 @@ function App() {
             <Route
               path="/"
               element={
-                <ProtectedRoute>
-                  <MainLayout />
-                </ProtectedRoute>
+                <LandingGate>
+                  <ProtectedRoute>
+                    <MainLayout />
+                  </ProtectedRoute>
+                </LandingGate>
               }
             >
               <Route index element={<HomeRedirect />} />
