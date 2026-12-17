@@ -79,7 +79,11 @@ describe('packaging does not ship secrets or dev material', () => {
   });
 
   it('never auto-publishes', () => {
-    expect(builder).toMatch(/publish:\s*null/);
+    // The feed is declared (so latest.yml is generated) but every build script
+    // passes --publish never, and the only provider is the https generic feed.
+    expect(builder).toMatch(/provider:\s*generic/);
+    expect(builder).toMatch(/url:\s*https:\/\//);
+    for (const k of ['pack', 'dist']) expect(JSON.parse(read('package.json')).scripts[k]).toMatch(/--publish never/);
   });
 
   it('keeps user data on uninstall (config and logs survive upgrades)', () => {
@@ -101,12 +105,15 @@ describe('packaging does not ship secrets or dev material', () => {
     }
   });
 
-  it('ships a valid, credential-free default server address and no update feed', () => {
+  it('ships a valid, credential-free default server address and an https update feed', () => {
     const d = JSON.parse(read('config/defaults.json'));
     const u = new URL(d.backendUrl);
     expect(u.protocol).toBe('https:');
     expect(u.username + u.password).toBe('');
     expect(u.pathname).toBe('/');
-    expect(d.updateUrl).toBe('');
+    const f = new URL(d.updateUrl);
+    expect(f.protocol).toBe('https:');
+    expect(f.username + f.password).toBe('');
+    expect(f.pathname).toMatch(/\/$/);
   });
 });

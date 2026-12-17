@@ -21,6 +21,7 @@ const { createConfigStore } = require('./services/configStore');
 const { createSecureStore } = require('./services/secureStore');
 const { createPrintService } = require('./services/printing');
 const { createUpdater } = require('./services/updater');
+const { createUpdatePrompter } = require('./services/updatePrompt');
 const { createLogger } = require('./services/logger');
 const { collectDiagnostics } = require('./services/diagnostics');
 const { buildCsp } = require('./services/csp');
@@ -44,6 +45,7 @@ if (app.isPackaged) app.enableSandbox();
 
 let mainWindow = null;
 let services = null;
+let updatePrompter = null;
 
 const trustedOrigins = isDev ? [APP_ORIGIN, new URL(devUrl).origin] : [APP_ORIGIN];
 
@@ -99,9 +101,15 @@ function buildServices() {
     channel: process.env.NUMZ_UPDATE_CHANNEL || 'latest',
     isPackaged: app.isPackaged,
     onStatus: (s) => {
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('updates:status', s);
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('updates:status', s);
+        // Taskbar progress while an update downloads; cleared otherwise.
+        mainWindow.setProgressBar(s.state === 'downloading' ? Math.max(0, (s.percent || 0) / 100) : -1);
+      }
+      if (updatePrompter) updatePrompter.handle(s).catch((e) => log.warn(`Update prompt failed: ${e.message}`));
     },
   });
+  updatePrompter = createUpdatePrompter({ dialog, updater, getWindow: () => mainWindow, log });
 
   return { log, config, secureStore, printing, updater };
 }
@@ -258,8 +266,21 @@ if (!gotLock) {
           appName: 'NUMZ POS',
           onOpenSetup: openSetup,
           onCheckUpdates: async () => {
+            // Someone asked, so an update they earlier chose "Later" for is offered again.
+            if (updatePrompter) updatePrompter.forget();
             const r = await services.updater.check();
-            if (!r.ok) dialog.showMessageBox({ type: 'info', message: 'Updates', detail: r.error || 'Could not check for updates.' });
+            if (!r.ok) {
+              dialog.showMessageBox({ type: 'info', message: 'Updates', detail: r.error || 'Could not check for updates.' });
+              return;
+            }
+            const st = services.updater.getStatus();
+            if (st.upToDate) {
+              dialog.showMessageBox({ type: 'info', message: 'Updates', detail: `NUMZ POS ${app.getVersion()} is up to date.` });
+            } else if (st.state === 'downloading') {
+              dialog.showMessageBox({ type: 'info', message: 'Updates', detail: `An update is downloading (${st.percent || 0}%). You will be asked when it is ready.` });
+            } else if (updatePrompter) {
+              updatePrompter.handle(st).catch((e) => log.warn(`Update prompt failed: ${e.message}`));
+            }
           },
           onOpenLogs: () => shell.openPath(path.dirname(log.file)),
           onAbout: () =>
@@ -275,6 +296,7 @@ if (!gotLock) {
 
     mainWindow = createMainWindow();
     loadApp(mainWindow).catch((e) => log.error(`Failed to load the app: ${e.message}`));
+    services.updater.startAutoCheck();
   });
 
   app.on('window-all-closed', () => {

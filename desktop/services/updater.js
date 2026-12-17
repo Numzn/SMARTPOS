@@ -3,9 +3,10 @@
 /**
  * Application update state machine around electron-updater.
  *
- * - OFF by default. It activates only when a feed URL is configured (env
- *   NUMZ_UPDATE_URL) AND the app is packaged, so the first installer works
- *   with no update infrastructure at all.
+ * - It activates only when the app is packaged AND an https feed URL is set. The
+ *   address is built in (config/defaults.json "updateUrl"); env NUMZ_UPDATE_URL
+ *   overrides it, and clearing both switches updates off. Installers older than
+ *   1.1.0 shipped with no address and can never update themselves.
  * - The feed must be https. Updates are never downloaded automatically and
  *   never installed without an explicit user action, so a cashier's open sale
  *   is not interrupted by a restart.
@@ -84,6 +85,38 @@ function createUpdater({ autoUpdater, feedUrl, channel = 'latest', isPackaged, o
         set({ state: 'error', message: e && e.message ? String(e.message).slice(0, 300) : 'Update check failed.' });
         return { ok: false, error: status.message };
       }
+    },
+    /** The user chose "install when I close the app": install on the next normal quit. */
+    installOnQuit() {
+      const g = guard();
+      if (g) return g;
+      if (status.state !== 'downloaded') return { ok: false, error: 'No downloaded update to install.' };
+      autoUpdater.autoInstallOnAppQuit = true;
+      return { ok: true };
+    },
+    /**
+     * Check shortly after start-up and then periodically. Errors are swallowed
+     * here (offline, feed missing): the status still records them, but nothing
+     * interrupts the cashier. Returns a stop function.
+     */
+    startAutoCheck({ firstDelayMs = 30000, intervalMs = 4 * 60 * 60 * 1000, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+      if (!enabled) return () => {};
+      let handle = null;
+      let stopped = false;
+      const run = async () => {
+        if (stopped) return;
+        // Never restart a check while a download or a ready install is pending.
+        if (status.state !== 'downloading' && status.state !== 'downloaded' && status.state !== 'checking') {
+          await this.check();
+        }
+        if (!stopped) handle = setTimer(run, intervalMs);
+      };
+      handle = setTimer(run, firstDelayMs);
+      if (handle && typeof handle.unref === 'function') handle.unref();
+      return () => {
+        stopped = true;
+        clearTimer(handle);
+      };
     },
     async download() {
       const g = guard();

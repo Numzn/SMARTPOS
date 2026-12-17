@@ -52,5 +52,10 @@ nsis:
   deleteAppDataOnUninstall: false   # keep server address, printer config and logs across uninstall/upgrade
   uninstallDisplayName: NUMZ POS
 
-# Never auto-publish from a build. Releases are uploaded manually, with approval.
-publish: null
+# The update feed. Declaring it makes the build write latest.yml (the manifest
+# apps poll) next to the installer. Nothing is ever uploaded by a build:
+# builds run with --publish never, and "npm run release" copies the verified
+# output into ./downloads only when a person runs it.
+publish:
+  - provider: generic
+    url: https://pos.lab.numz.site/downloads/

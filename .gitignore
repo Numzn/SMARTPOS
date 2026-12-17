@@ -46,3 +46,6 @@ vsdc-extracted.txt
 # Desktop installer served from ./downloads (built artefact, not source)
 downloads/*.exe
 downloads/*.blockmap
+downloads/latest.yml
+# Previous desktop releases kept by `npm run release` (installers, not source)
+downloads-archive/

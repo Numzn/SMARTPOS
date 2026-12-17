@@ -128,7 +128,7 @@ commit them.
 | Backend address | Built-in default `https://pos.lab.numz.site` (`desktop/config/defaults.json`), so first launch goes straight to sign-in. Change it any time via *File → Server settings…* or **Devices → This computer → Change server**. | Stored per user as an origin once changed. `https` required except for localhost/private-network addresses. A user-saved address always wins over the default. |
 | Override the default (build or fleet) | env `NUMZ_BACKEND_URL`, or edit `defaults.json` `backendUrl` before building | Applies only until the user chooses one. To build an installer for a different server, change `defaults.json` and rebuild. |
 | Printer / drawer | **Devices → This computer** | Stored per user. |
-| Update feed | env `NUMZ_UPDATE_URL` (https) or `defaults.json` `updateUrl`; channel `NUMZ_UPDATE_CHANNEL` | Off unless set. |
+| Update feed | env `NUMZ_UPDATE_URL` (https) or `defaults.json` `updateUrl`; channel `NUMZ_UPDATE_CHANNEL` | On by default (`https://pos.lab.numz.site/downloads/`); packaged app only. |
 | User data | `%APPDATA%\NUMZ POS\` | `config.json`, `secure.json` (encrypted), `logs\main.log` |
 
 No `.env` file is read or packaged. No secrets are compiled in.
@@ -175,13 +175,53 @@ and mocks. Verify with an actual printer and drawer before go-live.
 
 ## 8. Updates
 
-`electron-updater` with a generic **https** feed. Disabled unless a feed is configured **and** the app
-is packaged, so the first installer needs no update infrastructure. It never downloads or installs
-automatically (a restart mid-sale would be harmful); the user checks, downloads, then chooses
-*Restart and install* on **Devices**. Downloads are checked against the SHA-512 in `latest.yml`; on a
-**signed** build the publisher signature is verified too. Until a signing certificate exists, treat the
-update feed as trusted-infrastructure-only. Rollback: keep the previous installer; a failed update leaves
-the installed version in place.
+`electron-updater` with a generic **https** feed at `https://pos.lab.numz.site/downloads/` (`updateUrl` in
+`config/defaults.json`, override with env `NUMZ_UPDATE_URL`). Active only in the packaged app.
+
+**What the installed app does**
+
+1. About 30 seconds after start, then every 4 hours, it reads `latest.yml` from the feed. Failures
+   (offline, feed missing) are silent and retried at the next interval.
+2. When a newer version exists it asks once: **Download now / Later**. Nothing downloads without a yes.
+   The taskbar icon shows download progress; the **Devices** page shows it too.
+3. When the download finishes it asks once: **Restart and install now / Install when I close the app**.
+   Nothing is installed without that choice, so a sale in progress is never interrupted.
+4. The *Help > Check for updates* menu item checks immediately. It says when the app is up to date, says
+   when a download is already running, and offers an update again even if you earlier chose **Later**
+   (the once-per-version rule only silences the automatic checks). It never opens a second dialog on top of
+   one that is still showing.
+
+Integrity: electron-updater checks the SHA-512 in `latest.yml` against the downloaded installer (differential
+download through the `.blockmap`, so most updates are far smaller than the full installer). On a **signed**
+build it also verifies the publisher signature. Until a code-signing certificate exists, treat the feed as
+trusted-infrastructure-only: whoever can write to `downloads/` can push code to every installed app.
+
+**Shipping a new version**
+
+```bash
+# 1. bump "version" in desktop/package.json (must be higher: 1.1.0 -> 1.1.1 / 1.2.0)
+# 2. build (see section 6) -> desktop/release/{NUMZ-POS-Setup.exe,.blockmap,latest.yml}
+# 3. publish into the served folder (verifies version + SHA-512, copies latest.yml LAST):
+cd desktop && npm run release
+```
+
+`npm run release` refuses a stale or mismatched build and also refreshes `downloads/SHA256SUMS.txt` and the
+version, size and checksum shown on the `/download` page. Each file is written under a temporary name and
+renamed into place, so a download in progress never sees half of the old file and half of the new one.
+
+Before replacing anything it copies the release being replaced (installer, blockmap, manifest, checksum and
+page) to `downloads-archive/<old version>-<yyyymmddhhmm>/`, next to `downloads/` and **not** served by the web
+server. If the archive cannot be written, nothing is published. Re-publishing the identical installer keeps
+nothing. `--archive <folder>` chooses another location. If the web app changed too, redeploy the frontend
+as usual; web users get that on their next page load, desktop users get it with the next desktop version
+because the desktop app bundles its own copy of the web client.
+
+**Limits.** Versions before 1.1.0 shipped with no feed address and can never update themselves: install 1.1.0
+manually once, after which updates are automatic. A failed update leaves the installed version in place.
+
+**Rolling back.** The archive gives you the previous installer for *new* downloads: copy its files back into
+`downloads/` (manifest last). Apps that already updated will not go backwards, because downgrades are blocked
+on purpose. To move them, publish the fixed build as a higher version number (1.1.1 after a bad 1.1.0).
 
 ## 9. Known limitations
 
