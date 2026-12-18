@@ -8,8 +8,9 @@ const vsdcService = require('../services/vsdcService');
 
 function deviceKey() {
   return {
-    tpin: process.env.BUSINESS_TPIN || vsdcService.tpin,
-    bhfId: process.env.BRANCH_ID || vsdcService.bhfId || '000',
+    // Numbers run per device: a business's own device counts from its own tax number and branch.
+    tpin: vsdcService.isTenantDevice ? vsdcService.tpin : process.env.BUSINESS_TPIN || vsdcService.tpin,
+    bhfId: (vsdcService.isTenantDevice ? vsdcService.bhfId : process.env.BRANCH_ID || vsdcService.bhfId) || '000',
     dvcSrlNo: null, // filled async
   };
 }

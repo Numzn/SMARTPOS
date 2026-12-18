@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { usePermissions } from '../hooks/usePermissions';
+import DeviceSettingsCard from '../components/zraSync/DeviceSettingsCard';
 import DeviceStatusCard from '../components/zraSync/DeviceStatusCard';
 import CodesSyncCard from '../components/zraSync/CodesSyncCard';
 import BranchSnapshotCard from '../components/zraSync/BranchSnapshotCard';
@@ -12,6 +14,8 @@ export default function ZraSyncPage() {
   // here (route-level enforcement mirrors this in App.jsx, and the backend
   // independently gates every /api/vsdc/* route the same way).
   const { viewZRAPage, syncZRA, adminZRA } = canAccess;
+  // Saving new device settings refreshes the device status below.
+  const [deviceVersion, setDeviceVersion] = useState(0);
 
   if (!viewZRAPage) {
     return (
@@ -39,7 +43,8 @@ export default function ZraSyncPage() {
         </div>
       )}
 
-      <DeviceStatusCard canAdmin={adminZRA} />
+      {adminZRA && <DeviceSettingsCard onChanged={() => setDeviceVersion((v) => v + 1)} />}
+      <DeviceStatusCard key={deviceVersion} canAdmin={adminZRA} />
       <CodesSyncCard canSync={syncZRA} />
       <BranchSnapshotCard canSync={syncZRA} />
     </div>

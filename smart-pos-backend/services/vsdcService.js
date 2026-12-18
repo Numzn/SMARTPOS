@@ -4,21 +4,45 @@ const fs = require('fs')
 const path = require('path')
 const prisma = require('../lib/prisma')
 const endpointAdapter = require('../lib/vsdc-gateway/endpointAdapter')
+const zraDevice = require('../lib/zraDevice')
+const { currentTenantId } = require('../lib/tenantContext')
 
 /**
  * VSDC Service - Enhanced implementation based on VSDC API Specification v1.0.8
  * Reference: Section 4.1 (Authentication) & Section 4.2 (Initialization)
  * 
  * This service handles all communication with ZRA's VSDC system
+ *
+ * One connection per business (see lib/zraDevice.js). The exported `vsdcService` is the original
+ * business's connection (server settings) and, through makeTenantAware() below, forwards every call
+ * to the connection of whichever business the current request is for. Code that imports it
+ * does not change: it always talks to the right device, or fails with ZRA_NOT_CONFIGURED.
  */
 
+// The original business: the server's own settings.
+function serverSettings() {
+  return {
+    baseURL: process.env.VSDC_URL || 'http://localhost:8090', // Default to mock-vsdc-server (npm run mock-vsdc)
+    basePath: process.env.VSDC_BASE_PATH || '',
+    username: process.env.VSDC_USERNAME,
+    password: process.env.VSDC_PASSWORD,
+    tpin: process.env.BUSINESS_TPIN,
+    bhfId: process.env.BRANCH_ID || '000',
+  }
+}
+
 class VSDCService {
-  constructor() {
-    this.baseURL = process.env.VSDC_URL || 'http://localhost:8090' // Default to mock-vsdc-server (npm run mock-vsdc)
-    this.username = process.env.VSDC_USERNAME
-    this.password = process.env.VSDC_PASSWORD
-    this.tpin = process.env.BUSINESS_TPIN
-    this.bhfId = process.env.BRANCH_ID || '000'
+  constructor(settings = serverSettings(), { tenantId = null } = {}) {
+    this.baseURL = settings.baseURL
+    this.basePath = settings.basePath || ''
+    this.username = settings.username
+    this.password = settings.password
+    this.tpin = settings.tpin
+    this.bhfId = settings.bhfId
+    // A business's own device always has the serial ZRA gave it; the server's device may derive one.
+    this.isTenantDevice = Boolean(tenantId)
+    this.configuredSerial = settings.dvcSrlNo || null
+    this.sessionFile = tenantId ? `vsdc-session-${String(tenantId).replace(/[^A-Za-z0-9_-]/g, '_')}.json` : 'vsdc-session.json'
     this.sessionToken = null
     this.sessionExpiry = null
     this.isInitialized = false
@@ -431,7 +455,7 @@ class VSDCService {
         bhfId: this.bhfId
       }
       
-      const sessionPath = path.join(__dirname, '..', 'tmp', 'vsdc-session.json')
+      const sessionPath = path.join(__dirname, '..', 'tmp', this.sessionFile)
       
       // Ensure tmp directory exists
       const tmpDir = path.dirname(sessionPath)
@@ -448,13 +472,18 @@ class VSDCService {
 
   async loadSessionFromFile() {
     try {
-      const sessionPath = path.join(__dirname, '..', 'tmp', 'vsdc-session.json')
+      const sessionPath = path.join(__dirname, '..', 'tmp', this.sessionFile)
       
       if (!fs.existsSync(sessionPath)) {
         return false
       }
       
       const sessionData = JSON.parse(fs.readFileSync(sessionPath, 'utf8'))
+
+      // A saved session belongs to one tax number and branch; never reuse it for another device.
+      if (sessionData.tpin !== this.tpin || sessionData.bhfId !== this.bhfId) {
+        return false
+      }
       
       // Check if session is still valid
       const expiry = new Date(sessionData.sessionExpiry)
@@ -572,6 +601,9 @@ class VSDCService {
    * breaks initialization status.
    */
   async getDeviceSerial() {
+    if (this.configuredSerial) {
+      return this.configuredSerial
+    }
     if (process.env.DVC_SRL_NO) {
       return process.env.DVC_SRL_NO
     }
@@ -636,10 +668,17 @@ class VSDCService {
     })
   }
 
+  /** Which stored device row is this connection's. A business's own device is pinned by serial too. */
+  async deviceKey() {
+    const key = { tpin: this.tpin, bhfId: this.bhfId }
+    if (this.isTenantDevice) key.dvcSrlNo = await this.getDeviceSerial()
+    return key
+  }
+
   async isDeviceReady() {
     try {
       const device = await prisma.vsdcDevice.findFirst({
-        where: { tpin: this.tpin, bhfId: this.bhfId, initialized: true },
+        where: { ...(await this.deviceKey()), initialized: true },
         orderBy: { updatedAt: 'desc' },
       })
       return Boolean(device)
@@ -664,15 +703,16 @@ class VSDCService {
 
     // Prefer an initialized device; only fall back to newest (any state)
     // so a half-finished login row never masks a ready device.
+    const key = await this.deviceKey()
     let device = await prisma.vsdcDevice.findFirst({
-      where: { tpin: this.tpin, bhfId: this.bhfId, initialized: true },
+      where: { ...key, initialized: true },
       orderBy: { updatedAt: 'desc' },
       select,
     })
 
     if (!device) {
       device = await prisma.vsdcDevice.findFirst({
-        where: { tpin: this.tpin, bhfId: this.bhfId },
+        where: key,
         orderBy: { updatedAt: 'desc' },
         select,
       })
@@ -888,7 +928,70 @@ class VSDCService {
   }
 }
 
+// How a business's own connection is built from its saved settings.
+zraDevice.setFactory(
+  (row, password) =>
+    new VSDCService(
+      {
+        baseURL: row.baseUrl,
+        basePath: row.basePath,
+        username: row.username,
+        password,
+        tpin: row.tpin,
+        bhfId: row.bhfId,
+        dvcSrlNo: row.dvcSrlNo,
+      },
+      { tenantId: row.tenantId }
+    )
+)
+
+// Fields that differ between businesses. On the exported connection they read and write the current
+// business's own copy.
+const PER_BUSINESS_FIELDS = [
+  'baseURL', 'basePath', 'username', 'password', 'tpin', 'bhfId', 'isTenantDevice', 'configuredSerial',
+  'sessionFile', 'sessionToken', 'sessionId', 'sessionExpiry', 'lastActivity', 'lastResultTimestamp',
+  'isInitialized', '_deviceSerial',
+]
+
+function makeTenantAware(root) {
+  const own = {}
+  // The connection for whoever is asking: the server's own, or that business's. Never another's.
+  const active = () => {
+    const tenantId = currentTenantId()
+    if (!tenantId || tenantId === zraDevice.ORIGINAL_WORKSPACE) return root
+    return zraDevice.instanceFor(tenantId)
+  }
+  for (const field of PER_BUSINESS_FIELDS) {
+    own[field] = root[field]
+    delete root[field]
+    Object.defineProperty(root, field, {
+      configurable: true,
+      enumerable: true,
+      get() {
+        const target = active()
+        return target === root ? own[field] : target[field]
+      },
+      set(value) {
+        const target = active()
+        if (target === root) own[field] = value
+        else target[field] = value
+      },
+    })
+  }
+  const proto = Object.getPrototypeOf(root)
+  for (const name of Object.getOwnPropertyNames(proto)) {
+    const fn = proto[name]
+    if (name === 'constructor' || typeof fn !== 'function' || fn.constructor.name !== 'AsyncFunction') continue
+    root[name] = async function (...args) {
+      await zraDevice.prime(currentTenantId())
+      return fn.apply(active(), args)
+    }
+  }
+  root.prime = (tenantId = currentTenantId()) => zraDevice.prime(tenantId)
+  return root
+}
+
 // Export singleton instance
-const vsdcService = new VSDCService()
+const vsdcService = makeTenantAware(new VSDCService())
 
 module.exports = vsdcService

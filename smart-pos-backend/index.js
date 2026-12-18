@@ -63,6 +63,7 @@ app.use('/api/inventory', inventoryRoutes);
 app.use('/api/sales', saleRoutes);
 app.use('/api/users/mfa', require('./routes/mfa')); // before /users, whose /:id would match it
 app.use('/api/users', userRoutes);
+app.use('/api/zra/device', require('./routes/zraDevice')); // each business's own tax device settings
 app.use('/api/zra', zraRoutes);
 app.use('/api/vsdc', vsdcRoutes);
 app.use('/api/branches', branchRoutes);

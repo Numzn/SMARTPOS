@@ -2513,6 +2513,7 @@ model Tenant {
   memberships  TenantMembership[]
   invitations  AdminInvitation[]
   staffInvitations StaffInvitation[]
+  zraDevice        ZraDeviceSettings?
   emails       EmailOutbox[]
 
 
@@ -2783,4 +2784,30 @@ model UserMfa {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_mfa")
+}
+
+// One business's own connection to its ZRA tax device (VSDC). ZRA issues the tax number, branch and
+// serial per taxpayer, so each business keeps its own. The login password is stored encrypted and is
+// never sent back to the browser. The original business has no row: it keeps using the server settings.
+model ZraDeviceSettings {
+  id               String    @id @default(cuid())
+  tenantId         String    @unique
+  tenant           Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  enabled          Boolean   @default(true)
+  baseUrl          String
+  basePath         String    @default("")
+  username         String
+  passwordEnc      String
+  // A tax number belongs to exactly one business.
+  tpin             String    @unique
+  bhfId            String    @default("000")
+  dvcSrlNo         String
+  lastCheckAt      DateTime?
+  lastCheckOk      Boolean?
+  lastCheckMessage String?
+  updatedById      String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@map("zra_device_settings")
 }

@@ -17,6 +17,7 @@ router.get('/status', authenticateToken, requirePermission('zra:status'), async 
     const status = await vsdcService.getDeviceStatus();
     res.json(status);
   } catch (error) {
+    if (error.code === 'ZRA_NOT_CONFIGURED') return res.status(error.status).json({ error: error.message, code: error.code });
     console.error('VSDC status error:', error.message);
     res.status(500).json({ error: 'Failed to get VSDC status' });
   }
@@ -36,6 +37,7 @@ router.post('/initialize', authenticateToken, requirePermission('zra:admin'), as
     const status = await vsdcService.getDeviceStatus();
     res.json({ message: result.message, ...status });
   } catch (error) {
+    if (error.code === 'ZRA_NOT_CONFIGURED') return res.status(error.status).json({ error: error.message, code: error.code });
     console.error('VSDC initialize error:', error.message);
     res.status(500).json({ error: 'Failed to initialize VSDC device' });
   }

@@ -3,8 +3,10 @@ const vsdcService = require('../../services/vsdcService');
 const endpointAdapter = require('./endpointAdapter');
 
 function baseUrl() {
-  const root = process.env.VSDC_URL || vsdcService.baseURL || 'http://localhost:8090';
-  const basePath = process.env.VSDC_BASE_PATH || '';
+  // A business's own device uses its own saved address; the original business keeps the server settings.
+  const own = vsdcService.isTenantDevice;
+  const root = (own ? vsdcService.baseURL : process.env.VSDC_URL || vsdcService.baseURL) || 'http://localhost:8090';
+  const basePath = (own ? vsdcService.basePath : process.env.VSDC_BASE_PATH) || '';
   if (!basePath) return root.replace(/\/$/, '');
   return `${root.replace(/\/$/, '')}/${basePath.replace(/^\//, '')}`;
 }

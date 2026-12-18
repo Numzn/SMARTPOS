@@ -7,6 +7,7 @@ const { evaluateTenantAccess } = require('../lib/tenancy');
 const { roleFromDecision } = require('../lib/staff');
 const { newSessionId, isTokenRevoked } = require('../lib/sessions');
 const { mfaSetupRequired, mfaGateExempt } = require('../lib/securitySettings');
+const zraDevice = require('../lib/zraDevice');
 
 const DEFAULT_BRANCH = 'main';
 
@@ -242,6 +243,9 @@ const buildAuthenticator = (enforceTenant) => async (req, res, next) => {
         permissions: await getEffectivePermissions(effectiveRole, scopeTenantId),
         ...tenantContext,
       };
+      // A business other than the original uses its own ZRA tax device; load it (cached) so any ZRA
+      // work this request does talks to that device and no other.
+      if (scopeTenantId) await zraDevice.prime(scopeTenantId);
       next();
     };
     if (scopeTenantId) await runWithTenant(scopeTenantId, proceed);
