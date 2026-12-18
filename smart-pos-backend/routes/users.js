@@ -12,7 +12,7 @@ const { roleOf, roleFromDecision, countOwners } = require('../lib/staff');
 const { getEffectivePermissions } = require('../lib/permissions');
 const { loginLimiter, passwordChangeLimiter } = require('../middleware/rateLimit');
 const { checkPassword, checkPin, checkSignInPin } = require('../lib/passwordPolicy');
-const { clearAttempts } = require('../lib/pinLoginThrottle');
+const { clearAttempts, WINDOW_MS: PIN_WINDOW_MS, USER_LIMIT: PIN_USER_LIMIT } = require('../lib/pinLoginThrottle');
 const auditService = require('../services/auditService');
 
 const VALID_ROLES = ['ADMIN', 'MANAGER', 'SUPERVISOR', 'CASHIER', 'VIEWER'];
@@ -95,6 +95,8 @@ router.get('/profile', authenticateAccount, async (req, res) => {
         email: true,
         name: true,
         role: true,
+        pinOnly: true,
+        branchId: true,
         createdAt: true
       }
     });
@@ -107,6 +109,8 @@ router.get('/profile', authenticateAccount, async (req, res) => {
     const role = roleFromDecision(account.decision, user.role);
     res.json({
       ...user,
+      // A PIN-only cashier has no real email address (only an internal placeholder).
+      email: user.pinOnly ? null : user.email,
       role,
       isOwner: account.decision.ok && account.decision.membership.role === 'OWNER',
       permissions: await getEffectivePermissions(role, account.decision.ok ? account.decision.tenantId : null),
@@ -284,6 +288,56 @@ async function managedCashier(req, res) {
   }
   return person;
 }
+
+// The cashiers a manager looks after (a Manager sees their own branch only).
+router.get('/cashiers', authenticateToken, requireRole('ADMIN', 'MANAGER'), async (req, res) => {
+  try {
+    const rows = await prisma.tenantMembership.findMany({
+      where: {
+        tenantId: req.user.tenantId,
+        isActive: true,
+        user: { pinOnly: true, ...(req.user.role === 'MANAGER' ? { branchId: req.user.branchId } : {}) },
+      },
+      select: { user: { select: { id: true, name: true, branchId: true, isActive: true, lastLoginAt: true, createdAt: true } } },
+    });
+    const ids = rows.map((r) => r.user.id);
+    const recent = ids.length
+      ? await prisma.pinLoginAttempt.findMany({
+          where: { userId: { in: ids }, createdAt: { gte: new Date(Date.now() - PIN_WINDOW_MS) } },
+          select: { userId: true },
+        })
+      : [];
+    const failed = new Map();
+    recent.forEach((a) => failed.set(a.userId, (failed.get(a.userId) || 0) + 1));
+    const list = rows
+      .map((r) => ({ ...r.user, pinOnly: true, role: 'CASHIER', locked: (failed.get(r.user.id) || 0) >= PIN_USER_LIMIT }))
+      .sort((a, b) => Number(b.isActive) - Number(a.isActive) || String(a.name || '').localeCompare(String(b.name || '')));
+    res.json(list);
+  } catch (error) {
+    console.error('Error listing cashiers:', error);
+    res.status(500).json({ error: 'Failed to list cashiers' });
+  }
+});
+
+router.post('/cashiers/:id/activate', authenticateToken, requireRole('ADMIN', 'MANAGER'), async (req, res) => {
+  try {
+    const person = await managedCashier(req, res);
+    if (!person) return;
+    await prisma.user.update({ where: { id: person.id }, data: { isActive: true } });
+    auditService.safeLog(auditService.eventTypes.USER_UPDATE, {
+      ...auditService.contextFromReq(req),
+      entityType: 'USER',
+      entityId: person.id,
+      action: 'ACTIVATE_CASHIER',
+      description: `Cashier ${person.name} reactivated`,
+      riskLevel: 'MEDIUM',
+    });
+    res.json({ message: 'Cashier reactivated.' });
+  } catch (error) {
+    console.error('Error reactivating cashier:', error);
+    res.status(500).json({ error: 'Failed to reactivate the cashier' });
+  }
+});
 
 router.post('/cashiers/:id/pin', authenticateToken, requireRole('ADMIN', 'MANAGER'), async (req, res) => {
   try {

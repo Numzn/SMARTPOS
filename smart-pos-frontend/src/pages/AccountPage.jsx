@@ -158,9 +158,15 @@ const AccountPage = () => {
     <div className="space-y-4 max-w-xl">
       <div>
         <h1 className="text-lg font-semibold text-gray-900">My account</h1>
-        <p className="text-xs text-gray-500">{user?.email}</p>
+        <p className="text-xs text-gray-500">{user?.email || user?.name}</p>
       </div>
-      <PasswordPanel />
+      {user?.pinOnly ? (
+        <p className="text-sm text-gray-600">
+          You sign in with your name and PIN on this till. To change your PIN, ask your manager.
+        </p>
+      ) : (
+        <PasswordPanel />
+      )}
       {user?.platform && <TwoStepPanel />}
     </div>
   );

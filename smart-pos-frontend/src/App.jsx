@@ -44,6 +44,7 @@ const PlatformAuditPage = lazy(() => import('./pages/platform/PlatformAuditPage'
 const PlatformEmailsPage = lazy(() => import('./pages/platform/PlatformEmailsPage'));
 const RegisterCustomerPage = lazy(() => import('./pages/public/RegisterCustomerPage'));
 const AcceptInvitationPage = lazy(() => import('./pages/public/AcceptInvitationPage'));
+const SetupTill = lazy(() => import('./components/auth/SetupTill'));
 
 // The default landing route and the catch-all fallback both need to depend
 // on who's logged in — a CASHIER has no Dashboard workspace at all (see
@@ -67,6 +68,14 @@ function App() {
               element={
                 <React.Suspense fallback={null}>
                   <RegisterCustomerPage />
+                </React.Suspense>
+              }
+            />
+            <Route
+              path="/setup-till"
+              element={
+                <React.Suspense fallback={null}>
+                  <SetupTill />
                 </React.Suspense>
               }
             />

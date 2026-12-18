@@ -31,7 +31,7 @@ function readExpandedSections() {
 // MainLayout re-render (every route change, every header-search keystroke)
 // instead of diffing it like a normal element. Living in its own module
 // makes that mistake structurally impossible, not just commented-against.
-const Sidebar = ({ dashboardItem, sections, activePath, onNavigate, onClose, zraStatus, user, onLogout }) => {
+const Sidebar = ({ dashboardItem, sections, activePath, onNavigate, onClose, zraStatus, user, onLogout, onLock }) => {
   const [railCollapsedPref, setRailCollapsedPref] = useState(readRailCollapsed);
   // A section id absent from this map means expanded, not collapsed — see
   // its use below. Storing only explicit overrides (rather than a snapshot
@@ -129,7 +129,7 @@ const Sidebar = ({ dashboardItem, sections, activePath, onNavigate, onClose, zra
 
       <div className="border-t border-sidebar-border p-2 space-y-1 shrink-0">
         <SidebarStatus status={zraStatus} collapsed={collapsed} />
-        <SidebarUserMenu user={user} onLogout={onLogout} collapsed={collapsed} />
+        <SidebarUserMenu user={user} onLogout={onLogout} onLock={onLock} collapsed={collapsed} />
       </div>
     </div>
   );

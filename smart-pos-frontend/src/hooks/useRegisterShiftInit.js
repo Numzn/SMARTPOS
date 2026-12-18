@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { shiftApi } from '../services/shiftService';
+import { getTillDevice } from '../lib/tillDevice';
 
 // Device-level, deliberately NOT keyed by userId — a till is a physical
 // station; the next cashier logging in on the same machine should find the
@@ -76,7 +77,8 @@ export function useRegisterShiftInit({ enabled = true } = {}) {
       setRegisters(registersData);
       const allTills = registersData.flatMap((r) => r.tills.map((t) => ({ ...t, registerCode: r.code })));
 
-      const storedTillId = localStorage.getItem(RESOLVED_TILL_KEY);
+      // An enrolled device knows its till from the server; otherwise whatever was picked here before.
+      const storedTillId = getTillDevice()?.tillId || localStorage.getItem(RESOLVED_TILL_KEY);
       let resolvedTill = storedTillId ? allTills.find((t) => t.id === storedTillId) : null;
 
       if (!resolvedTill && allTills.length === 1) {

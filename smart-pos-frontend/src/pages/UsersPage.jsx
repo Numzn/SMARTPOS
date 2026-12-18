@@ -5,8 +5,11 @@ import ResetPasswordModal from '../components/users/ResetPasswordModal';
 import SetPinModal from '../components/users/SetPinModal';
 import { userApi } from '../services/userService';
 import { usePermissions } from '../hooks/usePermissions';
+import CashiersTab from '../components/users/CashiersTab';
+import TillsTab from '../components/users/TillsTab';
 
-const UsersPage = () => {
+// Email-and-password staff accounts (Admin only). Cashiers and tills have their own tabs below.
+const StaffTab = () => {
   const { user: currentUser, hasRole } = usePermissions();
   // Every endpoint behind this page is requireRole('ADMIN') server-side, so a
   // non-admin is shown the boundary rather than a page of actions that would
@@ -38,7 +41,8 @@ const UsersPage = () => {
     setLoading(true);
     setError(null);
     try {
-      setUsers(await userApi.fetchUsers());
+      // PIN-only cashiers have their own tab.
+      setUsers((await userApi.fetchUsers()).filter((u) => !u.pinOnly));
     } catch (err) {
       setError(err?.data?.error || err.message || 'Failed to load users');
     } finally {
@@ -131,17 +135,6 @@ const UsersPage = () => {
       setIssuedPin(res?.temporaryPin || pin || '');
     }, 'Could not set PIN');
 
-  if (!isAdmin) {
-    return (
-      <div className="space-y-4 p-4 sm:p-6">
-        <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Users</h1>
-        <div className="bg-white rounded-lg shadow p-8 text-center text-gray-500">
-          User administration is restricted to administrators.
-        </div>
-      </div>
-    );
-  }
-
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen">
@@ -154,7 +147,6 @@ const UsersPage = () => {
     <div className="space-y-6 p-4 sm:p-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Users</h1>
           <p className="text-gray-600">Accounts, roles and access</p>
         </div>
         <button
@@ -223,6 +215,57 @@ const UsersPage = () => {
         onSubmit={handleSetPin}
         issuedPin={issuedPin}
       />
+    </div>
+  );
+};
+
+const UsersPage = () => {
+  const { hasRole } = usePermissions();
+  const isAdmin = hasRole('ADMIN');
+  const isManager = hasRole('MANAGER');
+  const tabs = [
+    ...(isAdmin ? [{ id: 'staff', label: 'Staff' }] : []),
+    { id: 'cashiers', label: 'Cashiers' },
+    { id: 'tills', label: 'Tills' },
+  ];
+  const [tab, setTab] = useState(isAdmin ? 'staff' : 'cashiers');
+
+  // Staff accounts are Admin-only on the server. Managers look after their own
+  // branch's cashiers and tills. Everyone else is shown the boundary.
+  if (!isAdmin && !isManager) {
+    return (
+      <div className="space-y-4 p-4 sm:p-6">
+        <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Users</h1>
+        <div className="bg-white rounded-lg shadow p-8 text-center text-gray-500">
+          User administration is restricted to administrators.
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4 p-4 sm:p-6">
+      <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Users</h1>
+      <div role="tablist" aria-label="Users" className="flex gap-1 border-b border-gray-200">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            role="tab"
+            aria-selected={tab === t.id}
+            onClick={() => setTab(t.id)}
+            className={`px-4 py-2 text-sm font-medium -mb-px border-b-2 ${
+              tab === t.id ? 'border-blue-600 text-blue-700' : 'border-transparent text-gray-500 hover:text-gray-800'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel">
+        {tab === 'staff' && isAdmin && <StaffTab />}
+        {tab === 'cashiers' && <CashiersTab />}
+        {tab === 'tills' && <TillsTab />}
+      </div>
     </div>
   );
 };

@@ -5,6 +5,8 @@ import { useConnectivity } from '../../hooks/useConnectivity';
 import { API_ROOT } from '../../lib/apiClient';
 import { getHomeRouteForUser } from '../../lib/roleHome';
 import { AlertCircle, Loader2 } from 'lucide-react';
+import PinSignIn from './PinSignIn';
+import { getTillDevice } from '../../lib/tillDevice';
 
 const API_DISPLAY = API_ROOT.replace(/^https?:\/\//, '');
 
@@ -19,6 +21,9 @@ const LoginForm = () => {
   const [needsCode, setNeedsCode] = useState(false);
   const [otp, setOtp] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // On a till a manager has enrolled, cashiers see names and a PIN pad; managers can still choose email.
+  const [useEmail, setUseEmail] = useState(false);
+  const [, setDeviceChanged] = useState(0);
   // Live server reachability (lib/connectivity.js). The previous one-shot health
   // check left the form disabled until a page reload if the server was down at
   // load time; this re-enables it by itself the moment the server answers.
@@ -58,6 +63,10 @@ const LoginForm = () => {
         <Loader2 className="w-6 h-6 animate-spin text-gray-500" />
       </div>
     );
+  }
+
+  if (getTillDevice() && !useEmail) {
+    return <PinSignIn onUseEmail={() => setUseEmail(true)} onDeviceGone={() => setDeviceChanged((n) => n + 1)} />;
   }
 
   return (
@@ -188,6 +197,16 @@ const LoginForm = () => {
           </form>
 
           <p className="mt-4 text-center text-xs text-gray-600">
+            {getTillDevice() ? (
+              <button type="button" onClick={() => setUseEmail(false)} className="text-blue-700 hover:underline">
+                Cashier? Back to names and PIN
+              </button>
+            ) : (
+              <Link to="/setup-till" className="text-blue-700 hover:underline">Set up this till</Link>
+            )}
+          </p>
+
+          <p className="mt-2 text-center text-xs text-gray-600">
             New business?{' '}
             <Link to="/register" className="text-blue-700 hover:underline">Register your company</Link>
           </p>

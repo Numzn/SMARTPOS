@@ -7,6 +7,7 @@ import { useZraStatus } from '../../hooks/useZraStatus';
 import { DASHBOARD_ITEM, NAV_SECTIONS } from './navItems';
 import Sidebar from './Sidebar';
 import ConnectionBanner from './ConnectionBanner';
+import IdleLockGuard from '../auth/LockScreen';
 
 // Scoped to just the routed page content — the previous boundary wrapped the
 // whole MainLayout at the router level, so a lazy chunk that hadn't loaded
@@ -19,7 +20,7 @@ const RouteFallback = () => (
 );
 
 const MainLayout = () => {
-  const { user, logout } = useAuth();
+  const { user, logout, lock } = useAuth();
   const permissions = usePermissions();
   const navigate = useNavigate();
   const location = useLocation();
@@ -63,6 +64,7 @@ const MainLayout = () => {
 
   return (
     <div className="h-screen flex overflow-hidden bg-surface">
+      <IdleLockGuard />
       <aside
         className={`fixed inset-y-0 left-0 z-50 transform transition-transform lg:translate-x-0 lg:static lg:inset-auto ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
@@ -77,6 +79,7 @@ const MainLayout = () => {
           zraStatus={zraStatus}
           user={user}
           onLogout={handleLogout}
+          onLock={user?.pinOnly ? lock : undefined}
         />
       </aside>
 

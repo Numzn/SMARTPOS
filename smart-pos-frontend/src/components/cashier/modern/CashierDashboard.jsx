@@ -81,7 +81,7 @@ const CashierDashboard = () => {
   const [showCheckout, setShowCheckout] = useState(false);
   const [usingMockData, setUsingMockData] = useState(false);
 
-  const { user, logout } = useAuth();
+  const { user, logout, lock } = useAuth();
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -860,6 +860,7 @@ const CashierDashboard = () => {
         printerStatus={printerStatus}
         zraStatus={zraStatus}
         online={online}
+        onLock={user?.pinOnly ? lock : undefined}
       />
 
       {isInitializing ? (

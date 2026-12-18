@@ -1,5 +1,5 @@
 import React from 'react';
-import { ShoppingCart, Fuel, FileText, Wrench, Menu, Printer, Wifi, WifiOff, Satellite, Clock } from 'lucide-react';
+import { ShoppingCart, Fuel, FileText, Wrench, Menu, Printer, Wifi, WifiOff, Satellite, Clock, Lock } from 'lucide-react';
 import { useOutletContext } from 'react-router-dom';
 import TopBarStatusIcon from './TopBarStatusIcon';
 
@@ -33,7 +33,7 @@ const ZRA_LABEL = {
 // not a page title. "Point of Sale" added no information the app shell
 // doesn't already establish, and having the tabs live in their own bar
 // below a title bar cost a full extra row of height for no reason.
-const CashierTopBar = ({ activeTab, onTabChange, showTabs, printerStatus, zraStatus, online }) => {
+const CashierTopBar = ({ activeTab, onTabChange, showTabs, printerStatus, zraStatus, online, onLock }) => {
   const { openSidebar } = useOutletContext() || {};
 
   return (
@@ -74,6 +74,16 @@ const CashierTopBar = ({ activeTab, onTabChange, showTabs, printerStatus, zraSta
       </div>
 
       <div className="flex items-center gap-3 shrink-0">
+        {onLock && (
+          <button
+            type="button"
+            onClick={onLock}
+            className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-gray-600 border border-gray-300 rounded hover:bg-gray-50"
+          >
+            <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+            Lock
+          </button>
+        )}
         <TopBarStatusIcon
           icon={Printer}
           state={PRINTER_STATE[printerStatus?.state] || 'neutral'}

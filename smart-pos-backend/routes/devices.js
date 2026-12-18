@@ -88,6 +88,21 @@ router.post('/enrolments', authenticateToken, manager, async (req, res) => {
   }
 });
 
+// The tills a manager may enrol a device for (Admin: all, Manager: own branch).
+router.get('/tills', authenticateToken, manager, async (req, res) => {
+  try {
+    const tills = await prisma.till.findMany({ where: { isActive: true }, include: { register: true }, orderBy: { code: 'asc' } });
+    res.json(
+      tills
+        .filter((t) => t.register.isActive && branchAllowed(req, t.register.branchId))
+        .map((t) => ({ id: t.id, code: t.code, name: t.name, registerName: t.register.name, branchId: t.register.branchId }))
+    );
+  } catch (error) {
+    console.error('Error listing tills:', error);
+    res.status(500).json({ error: 'Failed to list tills' });
+  }
+});
+
 router.get('/', authenticateToken, manager, async (req, res) => {
   try {
     const devices = await prisma.tillDevice.findMany({
@@ -286,6 +301,7 @@ router.post('/pin-login', pinAddressLimiter, authenticateDevice, async (req, res
         role: 'CASHIER',
         isOwner: false,
         pinOnly: true,
+        branchId: member.branchId,
         permissions: await getEffectivePermissions('CASHIER', req.device.tenantId),
         platform: null,
         tenant: account.tenant,

@@ -50,6 +50,21 @@ export const userApi = {
     }),
 };
 
+/**
+ * Cashiers who sign in with a name and PIN on an enrolled till (no email, no
+ * password). Admin: any branch. Manager: their own branch.
+ */
+export const cashierApi = {
+  list: () => apiFetch('/users/cashiers'),
+  add: ({ name, branchId, pin }) =>
+    apiFetch('/users/cashiers', { method: 'POST', body: JSON.stringify({ name, branchId, ...(pin ? { pin } : {}) }) }),
+  /** Omit `pin` and the server generates one, returned once as `temporaryPin`. */
+  resetPin: (id, pin) =>
+    apiFetch(`/users/cashiers/${id}/pin`, { method: 'POST', body: JSON.stringify(pin ? { pin } : {}) }),
+  deactivate: (id) => apiFetch(`/users/cashiers/${id}/deactivate`, { method: 'POST' }),
+  activate: (id) => apiFetch(`/users/cashiers/${id}/activate`, { method: 'POST' }),
+};
+
 export const ROLES = ['ADMIN', 'MANAGER', 'SUPERVISOR', 'CASHIER', 'VIEWER'];
 
 export const ROLE_DESCRIPTIONS = {

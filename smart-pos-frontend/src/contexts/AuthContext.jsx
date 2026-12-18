@@ -4,6 +4,7 @@ import api from '../services/api';
 import { getInitialToken, saveToken, clearToken, saveSession, getCachedSession } from '../lib/tokenStore';
 import { isTokenUnexpired, tokenUserId } from '../lib/jwt';
 import { getConnectivity, subscribeConnectivity } from '../lib/connectivity';
+import { tillDeviceHeaders, getTillDevice } from '../lib/tillDevice';
 
 // How long the startup sign-in check may take before we treat the server as
 // unreachable. Without it a black-holed connection leaves the spinner up for minutes.
@@ -40,6 +41,8 @@ export const AuthProvider = ({ children }) => {
   // True while the signed-in user is the saved snapshot, not yet confirmed by the server.
   const [offlineSession, setOfflineSession] = useState(false);
   const revalidating = useRef(false);
+  // A cashier's screen is locked (idle or by choice): the session stays, the screen needs their PIN.
+  const [locked, setLocked] = useState(false);
 
   // Check if user is authenticated on app start
   useEffect(() => {
@@ -169,12 +172,41 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  /**
+   * A cashier signs in with a name and PIN on an enrolled till (also used to
+   * unlock a locked screen). Failures carry the server's `code`.
+   */
+  const pinLogin = async (userId, pin) => {
+    try {
+      const response = await api.post('/devices/pin-login', { userId, pin }, { headers: tillDeviceHeaders() });
+      const { token: newToken, user: userData } = response.data;
+      saveToken(newToken);
+      saveSession(userData);
+      setToken(newToken);
+      setUser(userData);
+      setOfflineSession(false);
+      setLocked(false);
+      return { success: true, user: userData };
+    } catch (error) {
+      if (error.kind === 'network' || (!error.status && !error.response)) {
+        return { success: false, code: 'NETWORK', error: 'Cannot reach the server. Check the connection and try again.' };
+      }
+      const data = error.data || error.response?.data || {};
+      return { success: false, code: data.code || 'FAILED', error: data.error || 'Sign-in failed.', status: error.status };
+    }
+  };
+
+  const lock = () => {
+    if (user?.pinOnly && getTillDevice()) setLocked(true);
+  };
+
   /** Forget the session on this device only. */
   const endSession = () => {
     clearToken();
     setToken(null);
     setUser(null);
     setOfflineSession(false);
+    setLocked(false);
   };
 
   /** The user signing out: also tell the server, so the token stops working. */
@@ -196,6 +228,9 @@ export const AuthProvider = ({ children }) => {
     loading,
     offlineSession,
     login,
+    pinLogin,
+    locked,
+    lock,
     logout,
     replaceToken,
     isAuthenticated: !!user
