@@ -9,11 +9,14 @@ const { currentTenantId, runWithTenant } = require('./tenantContext');
 const ORIGINAL_WORKSPACE = 'tenant_legacy_default';
 const profileIdFor = (tenantId) => (tenantId === ORIGINAL_WORKSPACE ? 'default' : `profile_${tenantId}`);
 
+// The original workspace keeps its existing footer. Another merchant starts with only a thanks: a phone number
+// or a returns policy it never chose must not appear on its tax receipts. It adds its own under Settings.
 const DEFAULT_FOOTER_LINES = [
   'Thank you for shopping!',
   'Returns within 7 days.',
   'For support call: +260 97 123 4567',
 ];
+const NEW_MERCHANT_FOOTER_LINES = ['Thank you for shopping!'];
 
 /**
  * Creates the merchant's receipt profile if it has none. With no merchant named
@@ -38,7 +41,7 @@ async function ensureDefaultBusinessProfile(tenantId = currentTenantId() || ORIG
         tradingName,
         tpin,
         logoUrl: original ? process.env.BUSINESS_LOGO_URL || null : null,
-        footerLines: DEFAULT_FOOTER_LINES,
+        footerLines: original ? DEFAULT_FOOTER_LINES : NEW_MERCHANT_FOOTER_LINES,
         showPoweredBy: true,
         receiptVersion: '1.0',
       },

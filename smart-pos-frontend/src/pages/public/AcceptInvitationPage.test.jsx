@@ -44,6 +44,18 @@ describe('AcceptInvitationPage (staff invitation)', () => {
     expect(screen.queryByText(/not available yet/)).not.toBeInTheDocument();
   });
 
+  it('tells a new company administrator their workspace is ready', async () => {
+    invitation.mockResolvedValue({ ...staff, kind: 'COMPANY_ADMIN' });
+    accept.mockResolvedValue({ kind: 'COMPANY_ADMIN', company: 'Acme Shop', email: 'lee@example.com', newAccount: true });
+    renderIt();
+    fireEvent.change(await screen.findByLabelText(/Your full name/), { target: { value: 'Lee Banda' } });
+    fireEvent.change(screen.getByLabelText(/Choose a password/), { target: { value: 'a long passphrase here' } });
+    fireEvent.change(screen.getByLabelText(/Repeat the password/), { target: { value: 'a long passphrase here' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create my account' }));
+    expect(await screen.findByText(/workspace is ready/)).toBeInTheDocument();
+    expect(screen.queryByText(/not available yet/)).not.toBeInTheDocument();
+  });
+
   it('an existing account is asked only for its current password', async () => {
     invitation.mockResolvedValue({ ...staff, accountExists: true });
     renderIt();

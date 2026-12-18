@@ -135,6 +135,7 @@ class VSDCService {
       console.log('🚀 Initializing VSDC connection...')
       
       // Step 1: Try to recover existing session
+      let sessionIsGood = false
       const sessionRecovered = await this.loadSessionFromFile()
       if (sessionRecovered) {
         console.log('♻️ Recovered existing VSDC session')
@@ -144,14 +145,18 @@ class VSDCService {
         if (health.connected && health.sessionValid) {
           if (await this.isDeviceReady()) {
             this.isInitialized = true
+            console.log('✅ VSDC System initialized with recovered session')
+            return {
+              success: true,
+              message: 'VSDC system initialized with recovered session',
+              sessionRecovered: true,
+              timestamp: new Date().toISOString()
+            }
           }
-          console.log('✅ VSDC System initialized with recovered session')
-          return {
-            success: true,
-            message: 'VSDC system initialized with recovered session',
-            sessionRecovered: true,
-            timestamp: new Date().toISOString()
-          }
+          // Signed in, but this device has never been initialised (a "Test connection" signs in first).
+          // Reporting success here would leave nothing saved, so carry on and initialise it.
+          console.log('🔧 Session is good but the device is not initialised yet; initialising it')
+          sessionIsGood = true
         } else {
           console.log('🔄 Recovered session invalid, re-authenticating...')
         }
@@ -163,10 +168,12 @@ class VSDCService {
         throw new Error('VSDC system not reachable')
       }
 
-      // Step 3: Authenticate
-      const authResult = await this.authenticate()
-      if (!authResult.success) {
-        throw new Error(`Authentication failed: ${authResult.error}`)
+      // Step 3: Authenticate (not needed when the recovered session is already good)
+      if (!sessionIsGood) {
+        const authResult = await this.authenticate()
+        if (!authResult.success) {
+          throw new Error(`Authentication failed: ${authResult.error}`)
+        }
       }
 
       // Step 4: Initialize system data

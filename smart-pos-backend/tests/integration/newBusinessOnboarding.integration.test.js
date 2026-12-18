@@ -111,6 +111,8 @@ describe('approving a business sets it up completely', () => {
       expect(owned.tills).toMatchObject([{ code: 'TILL-01', registerId: owned.registers[0].id }]);
       expect(owned.profiles).toHaveLength(1);
       expect(owned.profiles[0].tradingName).toMatch(new RegExp(`^TEST-${tag}`));
+      // Its receipts must not carry another business's phone number or a returns policy it never chose.
+      expect(JSON.stringify(owned.profiles[0].footerLines)).not.toMatch(/123 4567|Returns within/);
       expect(owned.grants).toBe(Object.values(DEFAULT_PERMISSIONS).flat().length);
       biz[label].branch = owned.branches[0].code;
     }

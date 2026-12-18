@@ -350,7 +350,8 @@ const LandingPage = () => {
               <div className="relative">
                 <h2 id="status" className="text-2xl font-bold tracking-tight sm:text-3xl">Where things stand</h2>
                 <p className="mt-3 max-w-2xl text-base leading-relaxed text-slate-300">
-                  Selling is not yet open for new businesses. Register your interest and NUMZ will contact you when you can start.
+                  New businesses can register. NUMZ checks each application and sends the first administrator a one-time link.
+                  Each business then sets up its own ZRA tax device before it can sell.
                   Support for ZRA Smart Invoice is in development.
                 </p>
                 <div className="mt-6">

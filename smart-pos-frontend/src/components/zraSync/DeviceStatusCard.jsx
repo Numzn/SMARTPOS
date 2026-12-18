@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Satellite, AlertTriangle } from 'lucide-react';
 import { fetchDeviceStatus, initializeDevice } from '../../api/vsdcApi';
+import { announceZraStatusChanged } from '../../hooks/useZraStatus';
 
 function formatDateTime(value) {
   if (!value) return 'Never';
@@ -41,6 +42,7 @@ export default function DeviceStatusCard({ canAdmin }) {
       await initializeDevice();
       setInitSuccess(true);
       load();
+      announceZraStatusChanged();
     } catch (err) {
       setInitError(err?.message || 'Failed to initialize device');
     } finally {

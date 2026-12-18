@@ -93,7 +93,7 @@ const RegisterCustomerPage = () => {
           <li>NUMZ checks it and sends you a one-time link.</li>
           <li>You open the link and choose your password.</li>
         </ol>
-        <p className="text-sm text-amber-800">Selling is not yet open for new businesses. NUMZ will tell you when you can start.</p>
+        <p className="text-sm text-gray-700">Once NUMZ approves your business you can sign in, add your products and set up your own ZRA tax device. Selling needs that device.</p>
         <DoAndDont
           dos={['Use your registered business name.', 'Use your own email address. It becomes your sign-in.', 'Wait for NUMZ to contact you.']}
           donts={['Don’t send the form twice.', 'Don’t use a shared or borrowed email.', 'Don’t send anyone a password. NUMZ never asks for it.']}

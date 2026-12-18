@@ -64,3 +64,24 @@ lets any signed-in person ask whether the business can sell yet.
   solves it in about a second. Single use, expires after 30 minutes, form must be at least 1.5 s old. It slows
   mass sign-ups; it is not a picture CAPTCHA and does not stop a determined person. Emergency switch:
   `REGISTRATION_CHALLENGE=off`.
+
+## Browser walk-through (2026-12-18)
+
+A throwaway copy of the whole system (own database, pretend tax server, no email) was driven in a real
+headless Chromium: register, platform owner approves, administrator sets a password and signs in, sets up the
+ZRA device, adds a product, sells for cash, adds a cashier, enrols a till, and the cashier signs in by PIN.
+It worked end to end, and it found these problems, all fixed and live:
+
+- **Device initialisation saved nothing** when the administrator pressed "Test connection" first (the sign-in
+  was reused, so initialisation reported success without saving the device). Now it really initialises.
+  Test: `tests/unit/vsdcInitializeAfterSignIn.unit.test.js`.
+- **Receipts of a new business printed a demo phone number and a returns policy** it never chose. New
+  businesses now start with only "Thank you for shopping!".
+- **Five places still said selling was "not yet open"** or the workspace "not available" (register page, landing
+  page, invitation confirmation, platform customer page).
+- Server messages pointed to "Settings, ZRA tax device"; the card is under ZRA Sync.
+- The status pill now follows a device change at once instead of after 30 seconds.
+- A new product's stock showed 0 until the page was reloaded.
+- The Tills tab showed the internal branch code (`main~017uvki10i`) instead of `main`.
+
+Still not tried: a real ZRA device (only the pretend server), the Windows desktop app, and email delivery.

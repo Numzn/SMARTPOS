@@ -35,10 +35,12 @@ describe('LandingPage', () => {
     }
   });
 
-  it('is honest: selling is not open yet, ZRA is only "in development", and nothing is claimed that does not exist', () => {
+  it('is honest: new businesses register for approval, ZRA is only "in development", and nothing is claimed that does not exist', () => {
     renderPage();
     const text = document.body.textContent;
-    expect(text).toMatch(/Selling is not yet open for new businesses/);
+    expect(text).toMatch(/New businesses can register/);
+    expect(text).toMatch(/sets up its own ZRA tax device before it can sell/);
+    expect(text).not.toMatch(/not yet open/i);
     expect(text).toMatch(/Support for ZRA Smart Invoice is in development/);
     expect(text).not.toMatch(/compliant|certified|approved by|fully integrated|guarantee/i);
     expect(text).not.toMatch(/offline/i);

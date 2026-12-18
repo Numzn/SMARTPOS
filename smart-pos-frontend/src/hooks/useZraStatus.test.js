@@ -3,7 +3,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 
 vi.mock('../api/cashierApi', () => ({ fetchVsdcStatus: vi.fn() }));
 import { fetchVsdcStatus } from '../api/cashierApi';
-import { useZraStatus } from './useZraStatus';
+import { useZraStatus, announceZraStatusChanged } from './useZraStatus';
 
 describe('useZraStatus', () => {
   beforeEach(() => vi.clearAllMocks());
@@ -23,6 +23,15 @@ describe('useZraStatus', () => {
   it('says "connected" when the device is initialised', async () => {
     fetchVsdcStatus.mockResolvedValue({ initialized: true });
     const { result } = renderHook(() => useZraStatus({ enabled: true }));
+    await waitFor(() => expect(result.current).toBe('connected'));
+  });
+
+  it('updates at once when the ZRA Sync page says the device changed', async () => {
+    fetchVsdcStatus.mockRejectedValueOnce({ status: 409, data: { code: 'ZRA_NOT_CONFIGURED' } });
+    const { result } = renderHook(() => useZraStatus({ enabled: true }));
+    await waitFor(() => expect(result.current).toBe('not set up'));
+    fetchVsdcStatus.mockResolvedValue({ initialized: true });
+    announceZraStatusChanged();
     await waitFor(() => expect(result.current).toBe('connected'));
   });
 });

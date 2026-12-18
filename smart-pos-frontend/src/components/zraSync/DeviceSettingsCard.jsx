@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { KeyRound } from 'lucide-react';
 import { zraDeviceApi } from '../../api/zraDeviceApi';
 import { TextField } from '../ui/Field';
+import { announceZraStatusChanged } from '../../hooks/useZraStatus';
 
 const problemOf = (err, fallback) => err?.data?.error || err?.message || fallback;
 const BLANK = { baseUrl: '', basePath: '', username: '', password: '', tpin: '', bhfId: '000', dvcSrlNo: '', enabled: true };
@@ -45,6 +46,7 @@ export default function DeviceSettingsCard({ onChanged }) {
       adopt({ ...info, configured: true, settings });
       setMessage('Saved. Test the connection, then initialise the device below.');
       onChanged?.();
+      announceZraStatusChanged();
     } catch (err) {
       setErrors(err?.data?.details || {});
       setProblem(problemOf(err, 'Could not save.'));

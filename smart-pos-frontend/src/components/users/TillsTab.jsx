@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Modal from '../ui/Modal';
 import { SelectField } from '../ui/Field';
 import { createEnrolmentCode, fetchDevices, fetchEnrollableTills, revokeDevice } from '../../api/devicesApi';
+import { displayBranchCode } from '../../lib/branchCode';
 
 const when = (v) => (v ? new Date(v).toLocaleString() : 'Never');
 const problemOf = (err, fallback) => err?.data?.error || err?.message || fallback;
@@ -99,7 +100,7 @@ const TillsTab = () => {
                 <tr key={d.id} className={d.revokedAt ? 'bg-gray-50' : ''}>
                   <td className="px-4 py-3 text-sm font-medium text-gray-900">{d.name}</td>
                   <td className="px-4 py-3 text-sm text-gray-600">{d.till.name} <span className="text-gray-400">({d.till.code})</span></td>
-                  <td className="px-4 py-3 text-sm text-gray-600">{d.branchId}</td>
+                  <td className="px-4 py-3 text-sm text-gray-600">{displayBranchCode(d.branchId)}</td>
                   <td className="px-4 py-3 text-sm text-gray-500">{when(d.enrolledAt)}</td>
                   <td className="px-4 py-3 text-sm text-gray-500">{when(d.lastSeenAt)}</td>
                   <td className="px-4 py-3 text-sm">
@@ -152,7 +153,7 @@ const TillsTab = () => {
           <div className="space-y-3">
             <SelectField label="Which till is this device?" required value={tillId} onChange={(e) => setTillId(e.target.value)}>
               <option value="">Choose a till…</option>
-              {tills.map((t) => (<option key={t.id} value={t.id}>{t.name} — {t.registerName} ({t.branchId})</option>))}
+              {tills.map((t) => (<option key={t.id} value={t.id}>{t.name} — {t.registerName} ({displayBranchCode(t.branchId)})</option>))}
             </SelectField>
             {modalError && <p role="alert" className="text-red-600 text-xs">{modalError}</p>}
           </div>

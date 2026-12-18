@@ -86,6 +86,9 @@ const ProductsPage = () => {
     }
   };
 
+  // Stock comes from the inventory overview, so a change to the catalogue refreshes both.
+  const refreshCatalog = () => Promise.all([fetchProducts(), fetchInventoryOverview()]);
+
   const loadInitialData = useCallback(async () => {
     try {
       await Promise.all([
@@ -118,7 +121,7 @@ const ProductsPage = () => {
       const result = await productApi.createProduct(productData);
       setShowAddModal(false);
       resetProductData();
-      fetchProducts();
+      refreshCatalog();
       const saved = getSavedProductFromResult(result);
       if (saved?.zraRegistrationStatus === 'FAILED') {
         alert(
@@ -146,7 +149,7 @@ const ProductsPage = () => {
       setShowEditModal(false);
       setSelectedProduct(null);
       resetProductData();
-      fetchProducts();
+      refreshCatalog();
       const saved = getSavedProductFromResult(result);
       if (saved?.zraRegistrationStatus === 'FAILED') {
         alert(
@@ -173,7 +176,7 @@ const ProductsPage = () => {
       setLoading(true);
       try {
         const result = await productApi.deleteProduct(productId);
-        await fetchProducts(); // Refresh the product list
+        await refreshCatalog(); // Refresh the product list and its stock
         await fetchInventoryOverview(); // Refresh inventory overview
         alert(result.message || 'Product deleted successfully!');
       } catch (error) {
@@ -390,14 +393,14 @@ const ProductsPage = () => {
             <ProductImportModal
               show={showImportModal}
               onClose={() => setShowImportModal(false)}
-              onImported={fetchProducts}
+              onImported={refreshCatalog}
             />
 
             <BulkRegisterModal
               show={showBulkRegisterModal}
               onClose={() => setShowBulkRegisterModal(false)}
               products={products}
-              onDone={fetchProducts}
+              onDone={refreshCatalog}
             />
 
             {/* Add Product Modal */}

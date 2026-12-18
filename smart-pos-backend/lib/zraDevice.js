@@ -25,7 +25,7 @@ class ZraNotConfiguredError extends Error {
   constructor(detail) {
     super(
       detail ||
-        'This business has not set up its ZRA tax device yet. An administrator can do this under Settings, ZRA tax device.'
+        'This business has not set up its ZRA tax device yet. An administrator can do this under ZRA Sync, \"Your ZRA tax device\".'
     );
     this.name = 'ZraNotConfiguredError';
     this.status = 409;
@@ -271,9 +271,9 @@ function instanceFor(tenantId) {
   if (!hit.instance) {
     throw new ZraNotConfiguredError(
       hit.reason === 'off'
-        ? 'The ZRA tax device is switched off for this business. An administrator can turn it on under Settings, ZRA tax device.'
+        ? 'The ZRA tax device is switched off for this business. An administrator can turn it on under ZRA Sync, \"Your ZRA tax device\".'
         : hit.reason === 'unreadable'
-          ? 'The saved ZRA password could not be read. An administrator needs to enter it again under Settings, ZRA tax device.'
+          ? 'The saved ZRA password could not be read. An administrator needs to enter it again under ZRA Sync, \"Your ZRA tax device\".'
           : undefined
     );
   }

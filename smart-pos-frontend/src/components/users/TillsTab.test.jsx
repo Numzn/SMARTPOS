@@ -11,7 +11,7 @@ const device = { id: 'd1', name: 'Front till', branchId: 'main', till: { id: 't1
 beforeEach(() => {
   Object.values(d).forEach((f) => f.mockReset());
   d.fetchDevices.mockResolvedValue([device]);
-  d.fetchEnrollableTills.mockResolvedValue([{ id: 't1', name: 'Till 1', registerName: 'Register A', branchId: 'main' }]);
+  d.fetchEnrollableTills.mockResolvedValue([{ id: 't1', name: 'Till 1', registerName: 'Register A', branchId: 'main~017uvki10i' }]);
 });
 
 describe('TillsTab', () => {
@@ -30,6 +30,9 @@ describe('TillsTab', () => {
     await screen.findByText('Front till');
     fireEvent.click(screen.getByRole('button', { name: 'Set up a till' }));
     const dialog = await screen.findByRole('dialog');
+    // The hidden suffix that keeps branch codes unique across businesses is never shown to people.
+    expect(within(dialog).getByRole('option', { name: /Till 1 — Register A \(main\)/ })).toBeInTheDocument();
+    expect(dialog.textContent).not.toMatch(/~/);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create code' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Choose a till.');
     fireEvent.change(within(dialog).getByLabelText(/Which till/), { target: { value: 't1' } });

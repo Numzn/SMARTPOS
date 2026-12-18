@@ -108,11 +108,6 @@ const PlatformCustomerDetailPage = () => {
           This is the original SmartPOS workspace. It owns the existing business data; suspending it locks everyone using it today.
         </div>
       )}
-      {!c.isLegacyDataOwner && c.status === 'ACTIVE' && (
-        <div className="p-3 text-sm border border-amber-200 bg-amber-50 text-amber-900 rounded">
-          This customer’s workspace is not available yet: the company can be administered and its people invited, but it cannot trade until per-customer business data is released.
-        </div>
-      )}
 
       <div className="grid lg:grid-cols-2 gap-6">
         <section className="panel" aria-labelledby="profile-h">

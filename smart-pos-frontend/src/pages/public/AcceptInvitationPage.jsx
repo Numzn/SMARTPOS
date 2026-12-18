@@ -93,7 +93,7 @@ const AcceptInvitationPage = () => {
                 {done.newAccount ? 'Your administrator account is ready.' : 'Your existing account now also administers this company.'}
               </p>
               <p className="text-sm text-gray-700">
-                Your company’s workspace is not available yet; NUMZ will let you know when you can sign in and start setting up.
+                Your company’s workspace is ready. Sign in with {done.email} to add your products, invite your staff and set up your ZRA tax device.
               </p>
             </>
           )}

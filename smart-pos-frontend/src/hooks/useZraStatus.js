@@ -9,6 +9,9 @@ import { fetchVsdcStatus } from '../api/cashierApi';
 // route. `enabled` follows the same gate as useShiftInitialization/
 // useEndShiftFlow — every role holds zra:status today, but this avoids a
 // needless call for one that doesn't.
+export const ZRA_STATUS_CHANGED = 'zra-status-changed';
+export const announceZraStatusChanged = () => window.dispatchEvent(new Event(ZRA_STATUS_CHANGED));
+
 export function useZraStatus({ enabled }) {
   const [zraStatus, setZraStatus] = useState('checking');
 
@@ -38,9 +41,12 @@ export function useZraStatus({ enabled }) {
 
     loadVsdc();
     const interval = setInterval(loadVsdc, 30000);
+    // The ZRA Sync page announces when the device was saved, tested or initialised, so the pill follows at once.
+    window.addEventListener(ZRA_STATUS_CHANGED, loadVsdc);
     return () => {
       cancelled = true;
       clearInterval(interval);
+      window.removeEventListener(ZRA_STATUS_CHANGED, loadVsdc);
     };
   }, [enabled]);
 
