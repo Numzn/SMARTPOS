@@ -10,6 +10,7 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const svc = require('../services/platformService');
+const staffInvitations = require('../lib/staffInvitations');
 
 const DEFAULT_LIMITS = {
   register: { windowMs: 60 * 60 * 1000, max: 30 },
@@ -43,7 +44,7 @@ function buildPublicRouter(limits = DEFAULT_LIMITS) {
   });
 
   const fail = (res, error) => {
-    if (error instanceof svc.PlatformError) {
+    if (error instanceof svc.PlatformError || error instanceof staffInvitations.StaffInviteError) {
       return res.status(error.status).json({ error: error.message, code: error.code, details: error.details });
     }
     console.error('Public route error:', error);
@@ -67,7 +68,8 @@ function buildPublicRouter(limits = DEFAULT_LIMITS) {
 
   router.get('/invitations/:token', limiter(limits.inviteRead), async (req, res) => {
     try {
-      return res.json(await svc.getInvitationInfo(req.params.token));
+      // A staff link (from someone in a business) or the administrator link NUMZ sends on approval.
+      return res.json((await staffInvitations.getInfo(req.params.token)) || (await svc.getInvitationInfo(req.params.token)));
     } catch (error) {
       return fail(res, error);
     }
@@ -76,7 +78,8 @@ function buildPublicRouter(limits = DEFAULT_LIMITS) {
   router.post('/invitations/:token/accept', limiter(limits.inviteAccept), async (req, res) => {
     try {
       const { name, password } = req.body || {};
-      return res.json(await svc.acceptInvitation(req.params.token, { name, password }, req));
+      const staff = await staffInvitations.accept(req.params.token, { name, password }, req);
+      return res.json(staff || (await svc.acceptInvitation(req.params.token, { name, password }, req)));
     } catch (error) {
       return fail(res, error);
     }

@@ -14,6 +14,8 @@ const { loginLimiter, passwordChangeLimiter } = require('../middleware/rateLimit
 const { checkPassword, checkPin, checkSignInPin } = require('../lib/passwordPolicy');
 const { clearAttempts, WINDOW_MS: PIN_WINDOW_MS, USER_LIMIT: PIN_USER_LIMIT } = require('../lib/pinLoginThrottle');
 const auditService = require('../services/auditService');
+const { getSecuritySettings, mfaSetupRequired } = require('../lib/securitySettings');
+const staffInvitations = require('../lib/staffInvitations');
 
 const VALID_ROLES = ['ADMIN', 'MANAGER', 'SUPERVISOR', 'CASHIER', 'VIEWER'];
 const MAX_PIN_LENGTH = 6;
@@ -107,8 +109,18 @@ router.get('/profile', authenticateAccount, async (req, res) => {
     
     const account = await getAccountContext(user.id);
     const role = roleFromDecision(account.decision, user.role);
+    const profileTenantId = account.decision.ok ? account.decision.tenantId : null;
+    const securitySettings = profileTenantId ? await getSecuritySettings(profileTenantId) : null;
     res.json({
       ...user,
+      // The branch they work at in this business, else their account-level branch.
+      branchId: (account.decision.ok && account.decision.membership.branchId) || user.branchId,
+      // Business security rules the screens need: when to lock a PIN-only till, and whether this
+      // Admin still has to set up two-step sign-in.
+      security: securitySettings && {
+        idleLockMinutes: securitySettings.idleLockMinutes,
+        mfaSetupRequired: role === 'ADMIN' && (await mfaSetupRequired(profileTenantId, user.id)),
+      },
       // A PIN-only cashier has no real email address (only an internal placeholder).
       email: user.pinOnly ? null : user.email,
       role,
@@ -121,6 +133,50 @@ router.get('/profile', authenticateAccount, async (req, res) => {
   } catch (error) {
     console.error('Error fetching user profile:', error);
     res.status(500).json({ error: 'Failed to fetch user profile' });
+  }
+});
+
+// ---- Staff invitations by email (Owner and Admin). Cashiers are added with a PIN instead.
+const inviteGuard = [authenticateToken, requirePermission('users:invite')];
+const inviteFail = (res, error) => {
+  if (error instanceof staffInvitations.StaffInviteError) {
+    return res.status(error.status).json({ error: error.message, code: error.code, details: error.details });
+  }
+  console.error('Staff invitation error:', error);
+  return res.status(500).json({ error: 'Something went wrong.', code: 'INTERNAL_ERROR' });
+};
+
+router.get('/invitations', ...inviteGuard, async (req, res) => {
+  try {
+    const out = await staffInvitations.listInvitations(req);
+    res.json({ ...out, allowedRoles: staffInvitations.invitableRoles({ isOwner: req.user.tenantRole === 'OWNER', role: req.user.role }) });
+  } catch (error) {
+    inviteFail(res, error);
+  }
+});
+
+router.post('/invitations', ...inviteGuard, async (req, res) => {
+  try {
+    const { email, role, branchId, accessEndsAt } = req.body || {};
+    res.status(201).json(await staffInvitations.createInvitation(req, { email, role, branchId, accessEndsAt }));
+  } catch (error) {
+    inviteFail(res, error);
+  }
+});
+
+router.post('/invitations/:id/resend', ...inviteGuard, async (req, res) => {
+  try {
+    res.json(await staffInvitations.resendInvitation(req, req.params.id));
+  } catch (error) {
+    inviteFail(res, error);
+  }
+});
+
+router.delete('/invitations/:id', ...inviteGuard, async (req, res) => {
+  try {
+    res.json(await staffInvitations.revokeInvitation(req, req.params.id));
+  } catch (error) {
+    inviteFail(res, error);
   }
 });
 
@@ -861,6 +917,10 @@ router.put('/:id', authenticateToken, requireRole('ADMIN'), async (req, res) => 
         data: userData,
         select: { id: true, email: true, name: true, role: true, isActive: true, updatedAt: true },
       });
+      // Owners are told whenever Admin or Auditor access is given.
+      if (role !== undefined && role !== existingRole && ['ADMIN', 'AUDITOR'].includes(role)) {
+        await staffInvitations.queueAccessNotice(tx, { tenantId: req.user.tenantId, granteeId: id, granteeName: user.name, role, grantedById: req.user.userId, via: 'role' });
+      }
     });
     if (ownerRefused) {
       return res.status(409).json({
@@ -932,6 +992,9 @@ router.post('/:id/ownership', authenticateToken, requireRole('ADMIN'), async (re
       await tx.$queryRaw`SELECT id FROM tenant_memberships WHERE "tenantId" = ${req.user.tenantId} AND role = 'OWNER' FOR UPDATE`;
       if (owner) {
         await tx.tenantMembership.update({ where: { id: membership.id }, data: { role: 'OWNER', staffRole: 'ADMIN' } });
+        if (membership.role !== 'OWNER') {
+          await staffInvitations.queueAccessNotice(tx, { tenantId: req.user.tenantId, granteeId: person.id, granteeName: person.name, role: 'OWNER', grantedById: req.user.userId, via: 'ownership' });
+        }
       } else if (membership.role === 'OWNER') {
         if ((await countOwners(tx, req.user.tenantId)) <= 1) {
           refused = true;

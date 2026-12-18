@@ -18,6 +18,68 @@ const plainLine = (value, max) =>
     .trim()
     .slice(0, max);
 
+// Fixed texts for staff invited by someone in their business. The inviter writes nothing, and
+// every value is escaped. The link is the only credential, so there is no tracking and no redirect.
+function staffInvitationEmail({ businessName, inviterName, roleLabel, inviteUrl, accessEndsAt }) {
+  const name = plainLine(businessName, 120) || 'a business';
+  const by = plainLine(inviterName, 80) || 'Someone in the business';
+  const role = plainLine(roleLabel, 40) || 'team member';
+  const ends = accessEndsAt ? new Date(accessEndsAt).toISOString().slice(0, 10) : null;
+  const subject = `You are invited to ${name} on NUMZ POS`;
+  const text = [
+    'Hello,',
+    '',
+    `${by} has invited you to join ${name} on NUMZ POS as ${role}.`,
+    ...(ends ? [`Your access is set to end on ${ends}.`] : []),
+    '',
+    'Accept with this one-time link:',
+    inviteUrl,
+    '',
+    'The link works once and expires in 72 hours.',
+    'NUMZ will never ask for your password by email.',
+    'If you did not expect this, ignore it and do not forward the link.',
+    '',
+    'NUMZ',
+  ].join('\n');
+  const html = [
+    '<p>Hello,</p>',
+    `<p>${escapeHtml(by)} has invited you to join <strong>${escapeHtml(name)}</strong> on NUMZ POS as <strong>${escapeHtml(role)}</strong>.</p>`,
+    ...(ends ? [`<p>Your access is set to end on ${escapeHtml(ends)}.</p>`] : []),
+    '<p>Accept with this one-time link:</p>',
+    `<p><a href="${escapeHtml(inviteUrl)}">Accept the invitation</a></p>`,
+    '<p>The link works once and expires in 72 hours. NUMZ will never ask for your password by email.</p>',
+    '<p>If you did not expect this, ignore it and do not forward the link.</p>',
+    '<p>NUMZ</p>',
+  ].join('\n');
+  return { subject, text, html };
+}
+
+// Tells an Owner that powerful access was given. Names are written by people, so they are cleaned.
+function accessNoticeEmail({ businessName, granteeName, roleLabel, grantedBy, via, at, reviewUrl }) {
+  const name = plainLine(businessName, 120) || 'your business';
+  const who = safeName(granteeName);
+  const role = plainLine(roleLabel, 40) || 'a role';
+  const by = grantedBy ? safeName(grantedBy) : 'someone';
+  const when = at ? new Date(at).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : '';
+  const how = via === 'invitation' ? 'by accepting an invitation' : via === 'ownership' ? 'through an ownership change' : 'through a role change';
+  const subject = `NUMZ POS: ${role} access given at ${name}`;
+  const text = [
+    `${who} now has ${role} access at ${name}, ${how} sent by ${by}${when ? ` (${when})` : ''}.`,
+    '',
+    'If you did not expect this, sign in and review your staff list:',
+    reviewUrl,
+    '',
+    'You get this notice for every Owner, Administrator and Auditor access given.',
+  ].join('\n');
+  const html = [
+    `<p>${escapeHtml(who)} now has <strong>${escapeHtml(role)}</strong> access at ${escapeHtml(name)}, ${escapeHtml(how)} sent by ${escapeHtml(by)}${when ? ` (${escapeHtml(when)})` : ''}.</p>`,
+    '<p>If you did not expect this, sign in and review your staff list:</p>',
+    `<p><a href="${escapeHtml(reviewUrl)}">Review staff</a></p>`,
+    '<p>You get this notice for every Owner, Administrator and Auditor access given.</p>',
+  ].join('\n');
+  return { subject, text, html };
+}
+
 function invitationEmail({ businessName, inviteUrl }) {
   const name = plainLine(businessName, 120) || 'your business';
   const subject = `Your NUMZ POS account for ${name} is ready`;
@@ -84,4 +146,4 @@ function registrationAlertEmail({ newCount, waiting, names, portalUrl }) {
   return { subject, text, html };
 }
 
-module.exports = { invitationEmail, registrationAlertEmail, escapeHtml, plainLine };
+module.exports = { invitationEmail, staffInvitationEmail, accessNoticeEmail, registrationAlertEmail, escapeHtml, plainLine };

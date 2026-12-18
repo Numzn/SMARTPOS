@@ -6,6 +6,7 @@ const { runWithTenant, runAsSystem } = require('../lib/tenantContext');
 const { evaluateTenantAccess } = require('../lib/tenancy');
 const { roleFromDecision } = require('../lib/staff');
 const { newSessionId, isTokenRevoked } = require('../lib/sessions');
+const { mfaSetupRequired, mfaGateExempt } = require('../lib/securitySettings');
 
 const DEFAULT_BRANCH = 'main';
 
@@ -26,6 +27,7 @@ const PERMISSIONS = DEFAULT_PERMISSIONS;
 // removing a tier later (e.g. a future 5th level) is one map entry, not a
 // redesign of every "who can approve this" check.
 const ROLE_RANK = {
+  AUDITOR: 0,
   VIEWER: 0,
   CASHIER: 1,
   SUPERVISOR: 2,
@@ -136,6 +138,8 @@ const buildAuthenticator = (enforceTenant) => async (req, res, next) => {
           select: {
             role: true,
             staffRole: true,
+            branchId: true,
+            endsAt: true,
             isActive: true,
             createdAt: true,
             tenant: { select: { id: true, slug: true, status: true, isLegacyDataOwner: true } },
@@ -203,6 +207,14 @@ const buildAuthenticator = (enforceTenant) => async (req, res, next) => {
         });
         return res.status(decision.status).json({ error: decision.error, code: decision.code });
       }
+      // A business can require two-step sign-in for its Admins (and Owners, who work as Admin).
+      // Until it is switched on they can only reach their own profile and the two-step setup.
+      if (roleFromDecision(decision, user.role) === 'ADMIN' && !mfaGateExempt(req) && (await mfaSetupRequired(decision.tenantId, user.id))) {
+        return res.status(403).json({
+          error: 'Your company requires two-step sign-in for administrators. Set it up to continue.',
+          code: 'MFA_SETUP_REQUIRED'
+        });
+      }
       tenantContext = {
         tenantId: decision.tenantId,
         tenantRole: decision.tenantRole,
@@ -225,7 +237,8 @@ const buildAuthenticator = (enforceTenant) => async (req, res, next) => {
       req.user = {
         ...decoded,
         role: effectiveRole,
-        branchId: user.branchId || DEFAULT_BRANCH,
+        // The branch this person works at in THIS business, else their account-level branch.
+        branchId: (decision.ok && decision.membership.branchId) || user.branchId || DEFAULT_BRANCH,
         permissions: await getEffectivePermissions(effectiveRole, scopeTenantId),
         ...tenantContext,
       };

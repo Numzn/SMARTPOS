@@ -55,7 +55,7 @@ describe('PinSignIn', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Mary Phiri/ }));
     type('000111');
     expect(await screen.findByRole('alert')).toHaveTextContent('That PIN is not right.');
-    expect(screen.getByLabelText(/PIN for/)).toHaveValue('');
+    await waitFor(() => expect(screen.getByLabelText(/PIN for/)).toHaveValue(''));
     expect(pinLogin).toHaveBeenCalledTimes(1); // a wrong PIN is never re-sent by itself
   });
 

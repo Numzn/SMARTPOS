@@ -36,7 +36,11 @@ const CODES = Object.freeze({
  * @param {string|undefined} requestedTenantId optional explicit tenant (X-Tenant-Id)
  */
 function evaluateTenantAccess(memberships, requestedTenantId) {
-  const active = (memberships || []).filter((m) => m && m.isActive && m.tenant);
+  // A membership with an end date (an Auditor's) stops working on that date, with no clean-up job needed.
+  const now = Date.now();
+  const active = (memberships || []).filter(
+    (m) => m && m.isActive && m.tenant && !(m.endsAt && new Date(m.endsAt).getTime() <= now)
+  );
   const fail = (code) => ({ ok: false, code, ...CODES[code] });
 
   if (requestedTenantId) {

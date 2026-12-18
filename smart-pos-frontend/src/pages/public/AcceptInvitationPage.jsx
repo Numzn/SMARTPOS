@@ -7,7 +7,8 @@ import { TextField } from '../../components/ui/Field';
 import { publicApi, readError } from '../../lib/platformApi';
 
 /**
- * Landing page for an administrator invitation link. The token never appears
+ * Landing page for an invitation link: the company administrator link NUMZ sends on approval,
+ * or a staff link sent by someone in a business (info.kind === 'STAFF'). The token never appears
  * anywhere except this URL's path and the two API calls below; the page asks
  * browsers not to send it onward as a referrer.
  */
@@ -73,6 +74,8 @@ const AcceptInvitationPage = () => {
   if (!info) {
     return <PublicShell title="Checking your invitation…"><p className="text-sm text-gray-500" role="status">One moment…</p></PublicShell>;
   }
+  const staff = info.kind === 'STAFF';
+  const endsOn = info.accessEndsAt ? new Date(info.accessEndsAt).toLocaleDateString() : null;
   if (done) {
     return (
       <PublicShell title="You are all set">
@@ -80,12 +83,20 @@ const AcceptInvitationPage = () => {
           <div className="flex items-center gap-2 text-emerald-800 font-medium">
             <CheckCircle2 className="w-5 h-5" aria-hidden="true" /> {done.company}
           </div>
-          <p className="text-sm text-gray-700">
-            {done.newAccount ? 'Your administrator account is ready.' : 'Your existing account now also administers this company.'}
-          </p>
-          <p className="text-sm text-gray-700">
-            Your company’s workspace is not available yet; NUMZ will let you know when you can sign in and start setting up.
-          </p>
+          {staff ? (
+            <p className="text-sm text-gray-700">
+              {done.newAccount ? 'Your account is ready.' : `Your existing account now also works at ${done.company}.`} Sign in with {done.email}.
+            </p>
+          ) : (
+            <>
+              <p className="text-sm text-gray-700">
+                {done.newAccount ? 'Your administrator account is ready.' : 'Your existing account now also administers this company.'}
+              </p>
+              <p className="text-sm text-gray-700">
+                Your company’s workspace is not available yet; NUMZ will let you know when you can sign in and start setting up.
+              </p>
+            </>
+          )}
           <Link to="/login" className="btn btn-primary">Go to sign in</Link>
         </div>
       </PublicShell>
@@ -94,14 +105,18 @@ const AcceptInvitationPage = () => {
 
   return (
     <PublicShell
-      title={`Set up ${info.company}`}
-      subtitle={info.accountExists ? `Confirm it is you to become an administrator as ${info.email}.` : `Choose how you will sign in as ${info.email}.`}
+      title={staff ? `Join ${info.company}` : `Set up ${info.company}`}
+      subtitle={
+        staff
+          ? `${info.invitedBy || 'Someone'} invited you as ${info.roleLabel}${endsOn ? `, with access until ${endsOn}` : ''}.`
+          : info.accountExists ? `Confirm it is you to become an administrator as ${info.email}.` : `Choose how you will sign in as ${info.email}.`
+      }
     >
       <form onSubmit={submit} className="panel panel-body space-y-4" noValidate>
         {error && <div className="p-3 text-sm border border-red-200 bg-red-50 text-red-800 rounded" role="alert">{error}</div>}
         {info.accountExists ? (
           <>
-            <p className="text-sm text-gray-700">You already have a SmartPOS account with this email. Enter its current password. Nothing about that account changes except that you also become an administrator of {info.company}.</p>
+            <p className="text-sm text-gray-700">You already have a SmartPOS account with this email. Enter its current password. Nothing about that account changes except that you also work at {info.company}{staff ? ` as ${info.roleLabel}` : ' as an administrator'}.</p>
             <TextField label="Your current password" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} error={fields.password} autoComplete="current-password" />
           </>
         ) : (
@@ -122,7 +137,7 @@ const AcceptInvitationPage = () => {
           />
         )}
         <button type="submit" className="btn btn-primary w-full py-2" disabled={busy}>
-          {busy ? 'Please wait…' : info.accountExists ? 'Confirm and become administrator' : 'Create my account'}
+          {busy ? 'Please wait…' : info.accountExists ? (staff ? 'Confirm and join' : 'Confirm and become administrator') : 'Create my account'}
         </button>
         <p className="text-xs text-gray-500">This link works once and expires {new Date(info.expiresAt).toLocaleDateString()}.</p>
       </form>

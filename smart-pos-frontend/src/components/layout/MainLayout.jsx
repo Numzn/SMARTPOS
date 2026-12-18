@@ -8,6 +8,7 @@ import { DASHBOARD_ITEM, NAV_SECTIONS } from './navItems';
 import Sidebar from './Sidebar';
 import ConnectionBanner from './ConnectionBanner';
 import IdleLockGuard from '../auth/LockScreen';
+import MfaRequiredGate from '../auth/MfaRequiredGate';
 
 // Scoped to just the routed page content — the previous boundary wrapped the
 // whole MainLayout at the router level, so a lazy chunk that hadn't loaded
@@ -61,6 +62,9 @@ const MainLayout = () => {
     navigate(href);
     setSidebarOpen(false);
   };
+
+  // The company requires two-step sign-in of its administrators and this one has not set it up.
+  if (user?.security?.mfaSetupRequired) return <MfaRequiredGate />;
 
   return (
     <div className="h-screen flex overflow-hidden bg-surface">

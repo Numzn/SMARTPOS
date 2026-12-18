@@ -7,6 +7,7 @@ const roleColors = {
   SUPERVISOR: 'bg-indigo-100 text-indigo-700',
   CASHIER: 'bg-green-100 text-green-700',
   VIEWER: 'bg-gray-100 text-gray-700',
+  AUDITOR: 'bg-amber-100 text-amber-800',
 };
 
 const formatDateTime = (value) => {

@@ -114,9 +114,13 @@ describe('two-step sign-in', () => {
     expect(totp.totpAt(secret, 2000000000 * 1000)).toBe('279037');
   });
 
-  it('is offered to platform accounts only', async () => {
-    const token = (await login(await person())).body.token;
-    expect((await request(app).get('/api/users/mfa').set(bearer(token))).status).toBe(403);
+  it('is offered to every signed-in person (a business can require it of its Admins), for their own account only', async () => {
+    const who = await person();
+    const token = (await login(who)).body.token;
+    const res = await request(app).get('/api/users/mfa').set(bearer(token));
+    expect(res.status).toBe(200);
+    expect(res.body.enabled).toBe(false);
+    expect((await request(app).get('/api/users/mfa')).status).toBe(401);
   });
 
   it('enrols, then requires a code that cannot be reused; recovery codes work once', async () => {

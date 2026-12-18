@@ -36,7 +36,7 @@ const prisma = require('./prisma');
  */
 const DEFAULT_PERMISSIONS = {
   ADMIN: [
-    'users:read', 'users:write', 'users:delete',
+    'users:read', 'users:write', 'users:delete', 'users:invite',
     'products:read', 'products:write', 'products:delete',
     'categories:read', 'categories:write', 'categories:delete',
     'inventory:read', 'inventory:write', 'inventory:delete',
@@ -104,6 +104,23 @@ const DEFAULT_PERMISSIONS = {
     // View attendants/pumps/transactions from the till. Not forecourt:settle
     // — clearing/settling is a supervisor-level trust action in this
     // domain, same as till reconciliation.
+    'forecourt:read',
+  ],
+  // Reads what an audit needs (reports, the audit trail, sales, stock, shifts, ZRA state) and
+  // changes nothing. No staff list and no customer records (personal data), and the role is
+  // given with an end date.
+  AUDITOR: [
+    'products:read',
+    'categories:read',
+    'inventory:read',
+    'sales:read',
+    'receipts:read',
+    'suppliers:read',
+    'purchasing:read',
+    'reports:read',
+    'audit:read',
+    'shifts:viewAll', 'shifts:viewExpected', 'shifts:viewVariance',
+    'zra:status', 'zra:read',
     'forecourt:read',
   ],
   VIEWER: [

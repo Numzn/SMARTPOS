@@ -144,6 +144,8 @@ export const AuthProvider = ({ children }) => {
       setToken(newToken);
       setUser(userData);
       setOfflineSession(false);
+      // The sign-in answer does not carry the business's security rules (lock time, two-step required).
+      refreshUser();
 
       return { success: true, user: userData };
     } catch (error) {
@@ -186,6 +188,7 @@ export const AuthProvider = ({ children }) => {
       setUser(userData);
       setOfflineSession(false);
       setLocked(false);
+      refreshUser();
       return { success: true, user: userData };
     } catch (error) {
       if (error.kind === 'network' || (!error.status && !error.response)) {
@@ -193,6 +196,17 @@ export const AuthProvider = ({ children }) => {
       }
       const data = error.data || error.response?.data || {};
       return { success: false, code: data.code || 'FAILED', error: data.error || 'Sign-in failed.', status: error.status };
+    }
+  };
+
+  /** Re-read the profile (for example after two-step sign-in was switched on). Quiet on failure. */
+  const refreshUser = async () => {
+    try {
+      const response = await api.get('/users/profile', { timeoutMs: PROFILE_TIMEOUT_MS });
+      setUser(response.data);
+      saveSession(response.data);
+    } catch {
+      /* the screen simply keeps what it had */
     }
   };
 
@@ -229,6 +243,7 @@ export const AuthProvider = ({ children }) => {
     offlineSession,
     login,
     pinLogin,
+    refreshUser,
     locked,
     lock,
     logout,

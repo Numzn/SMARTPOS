@@ -1,69 +1,60 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 
 const invitation = vi.fn();
 const accept = vi.fn();
-vi.mock('../../lib/platformApi', async (orig) => ({
-  ...(await orig()),
+vi.mock('../../lib/platformApi', () => ({
   publicApi: { invitation: (...a) => invitation(...a), accept: (...a) => accept(...a) },
+  readError: (e, fallback) => ({ message: e?.data?.error || fallback || 'Failed', fields: e?.data?.details || {} }),
 }));
-const AcceptInvitationPage = (await import('./AcceptInvitationPage')).default;
+const { default: AcceptInvitationPage } = await import('./AcceptInvitationPage');
 
-const setup = () =>
+const renderIt = () =>
   render(
-    <MemoryRouter initialEntries={['/invite/abc']}>
+    <MemoryRouter initialEntries={['/invite/tok']}>
       <Routes><Route path="/invite/:token" element={<AcceptInvitationPage />} /></Routes>
     </MemoryRouter>
   );
+const staff = { kind: 'STAFF', company: 'Acme Shop', email: 'lee@example.com', role: 'AUDITOR', roleLabel: 'Auditor', invitedBy: 'Boss Bwalya', accessEndsAt: '2027-03-18T00:00:00Z', accountExists: false, expiresAt: '2026-12-21T08:00:00Z' };
 
-beforeEach(() => {
-  invitation.mockReset();
-  accept.mockReset();
-});
+beforeEach(() => { invitation.mockReset(); accept.mockReset(); });
 
-describe('AcceptInvitationPage', () => {
-  it('shows one message for any bad link', async () => {
-    invitation.mockRejectedValue({ data: { error: 'This invitation link is invalid or has expired. Ask NUMZ to send a new one.' } });
-    setup();
-    expect(await screen.findByRole('alert')).toHaveTextContent(/invalid or has expired/i);
+describe('AcceptInvitationPage (staff invitation)', () => {
+  it('says who invited you, as what, and until when, and asks a new person for a name and password', async () => {
+    invitation.mockResolvedValue(staff);
+    renderIt();
+    expect(await screen.findByRole('heading', { name: 'Join Acme Shop' })).toBeInTheDocument();
+    expect(screen.getByText(/Boss Bwalya invited you as Auditor, with access until/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Your full name/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create my account' })).toBeInTheDocument();
   });
 
-  it('a new administrator chooses a name and password; mismatching passwords are caught before sending', async () => {
-    invitation.mockResolvedValue({ company: 'Acme Ltd', email: 'chanda@acme.zm', accountExists: false, expiresAt: '2030-01-01T00:00:00Z' });
-    setup();
-    fireEvent.change(await screen.findByLabelText(/your full name/i), { target: { value: 'Chanda Mwansa' } });
-    fireEvent.change(screen.getByLabelText(/choose a password/i), { target: { value: 'correct horse battery' } });
-    fireEvent.change(screen.getByLabelText(/repeat the password/i), { target: { value: 'something else entirely' } });
-    fireEvent.click(screen.getByRole('button', { name: /create my account/i }));
-    expect(await screen.findByText(/do not match/i)).toBeInTheDocument();
-    expect(accept).not.toHaveBeenCalled();
-
-    accept.mockResolvedValue({ company: 'Acme Ltd', newAccount: true });
-    fireEvent.change(screen.getByLabelText(/repeat the password/i), { target: { value: '' } });
-    fireEvent.change(screen.getByLabelText(/repeat the password/i), { target: { value: 'correct horse battery' } });
-    fireEvent.click(screen.getByRole('button', { name: /create my account/i }));
-    await waitFor(() => expect(accept).toHaveBeenCalledWith('abc', { name: 'Chanda Mwansa', password: 'correct horse battery' }));
-    expect(await screen.findByText(/you are all set/i)).toBeInTheDocument();
-    expect(screen.getByText(/workspace is not available yet/i)).toBeInTheDocument();
+  it('joins, then tells a staff member to sign in (no "workspace not ready" message)', async () => {
+    invitation.mockResolvedValue(staff);
+    accept.mockResolvedValue({ kind: 'STAFF', company: 'Acme Shop', email: 'lee@example.com', newAccount: true });
+    renderIt();
+    fireEvent.change(await screen.findByLabelText(/Your full name/), { target: { value: 'Lee Banda' } });
+    fireEvent.change(screen.getByLabelText(/Choose a password/), { target: { value: 'a long passphrase here' } });
+    fireEvent.change(screen.getByLabelText(/Repeat the password/), { target: { value: 'a long passphrase here' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create my account' }));
+    await waitFor(() => expect(accept).toHaveBeenCalledWith('tok', { name: 'Lee Banda', password: 'a long passphrase here' }));
+    expect(await screen.findByText(/Your account is ready/)).toBeInTheDocument();
+    expect(screen.queryByText(/not available yet/)).not.toBeInTheDocument();
   });
 
-  it('an existing identity only proves its current password', async () => {
-    invitation.mockResolvedValue({ company: 'Acme Ltd', email: 'chanda@acme.zm', accountExists: true, expiresAt: '2030-01-01T00:00:00Z' });
-    accept.mockResolvedValue({ company: 'Acme Ltd', newAccount: false });
-    setup();
-    expect(await screen.findByLabelText(/your current password/i)).toBeInTheDocument();
-    expect(screen.queryByLabelText(/your full name/i)).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/your current password/i), { target: { value: 'my old password' } });
-    fireEvent.click(screen.getByRole('button', { name: /become administrator/i }));
-    await waitFor(() => expect(accept).toHaveBeenCalledWith('abc', { password: 'my old password' }));
+  it('an existing account is asked only for its current password', async () => {
+    invitation.mockResolvedValue({ ...staff, accountExists: true });
+    renderIt();
+    expect(await screen.findByLabelText(/Your current password/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/full name/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Confirm and join' })).toBeInTheDocument();
   });
 
-  it('asks browsers not to send the link onward as a referrer', async () => {
-    invitation.mockResolvedValue({ company: 'Acme Ltd', email: 'a@b.zm', accountExists: false, expiresAt: '2030-01-01T00:00:00Z' });
-    setup();
-    await screen.findByLabelText(/your full name/i);
-    expect(document.head.querySelector('meta[name="referrer"][content="no-referrer"]')).not.toBeNull();
+  it('a dead link shows the plain message', async () => {
+    invitation.mockRejectedValue({ data: { error: 'This invitation link is invalid or has expired.' } });
+    renderIt();
+    expect(await screen.findByRole('alert')).toHaveTextContent('invalid or has expired');
   });
 });

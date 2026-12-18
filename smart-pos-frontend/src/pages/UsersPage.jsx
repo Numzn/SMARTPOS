@@ -7,6 +7,8 @@ import { userApi } from '../services/userService';
 import { usePermissions } from '../hooks/usePermissions';
 import CashiersTab from '../components/users/CashiersTab';
 import TillsTab from '../components/users/TillsTab';
+import InvitationsPanel from '../components/users/InvitationsPanel';
+import SecurityTab from '../components/users/SecurityTab';
 
 // Email-and-password staff accounts (Admin only). Cashiers and tills have their own tabs below.
 const StaffTab = () => {
@@ -227,6 +229,7 @@ const UsersPage = () => {
     ...(isAdmin ? [{ id: 'staff', label: 'Staff' }] : []),
     { id: 'cashiers', label: 'Cashiers' },
     { id: 'tills', label: 'Tills' },
+    ...(isAdmin ? [{ id: 'security', label: 'Security' }] : []),
   ];
   const [tab, setTab] = useState(isAdmin ? 'staff' : 'cashiers');
 
@@ -262,9 +265,15 @@ const UsersPage = () => {
         ))}
       </div>
       <div role="tabpanel">
-        {tab === 'staff' && isAdmin && <StaffTab />}
+        {tab === 'staff' && isAdmin && (
+          <div className="space-y-8">
+            <InvitationsPanel />
+            <StaffTab />
+          </div>
+        )}
         {tab === 'cashiers' && <CashiersTab />}
         {tab === 'tills' && <TillsTab />}
+        {tab === 'security' && isAdmin && <SecurityTab />}
       </div>
     </div>
   );

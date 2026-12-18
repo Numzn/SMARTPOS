@@ -18,6 +18,8 @@ async function getAccountContext(userId) {
       select: {
         role: true,
         staffRole: true,
+        branchId: true,
+        endsAt: true,
         isActive: true,
         createdAt: true,
         tenant: { select: { id: true, slug: true, tradingName: true, status: true, isLegacyDataOwner: true } },

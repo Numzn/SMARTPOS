@@ -8,8 +8,10 @@ const { getBusinessProfile, ensureDefaultBusinessProfile, profileIdFor } = requi
 const { runDatabaseBackup } = require('../lib/backup');
 const { getDiscountPolicy } = require('../lib/discountPolicy');
 const { ALL_PERMISSIONS, listRolePermissions, setRolePermission } = require('../lib/permissions');
+const { enabledMfa } = require('../lib/mfa');
+const { getSecuritySettings, forgetSecuritySettings, IDLE_MIN, IDLE_MAX } = require('../lib/securitySettings');
 
-const VALID_ROLES = ['ADMIN', 'MANAGER', 'SUPERVISOR', 'CASHIER', 'VIEWER'];
+const VALID_ROLES = ['ADMIN', 'MANAGER', 'SUPERVISOR', 'CASHIER', 'VIEWER', 'AUDITOR'];
 
 const DISCOUNT_POLICY_BOOLEAN_KEYS = [
   'cashierCanApply',
@@ -105,6 +107,58 @@ router.patch('/business', authenticateToken, requirePermission('settings:write')
   } catch (error) {
     console.error('Settings update error:', error.message);
     res.status(500).json({ error: 'Failed to update business settings' });
+  }
+});
+
+// Business security rules: when a PIN-only cashier's screen locks, and whether Admins must use
+// two-step sign-in. Admin-only to change (it is about what Admins themselves must do).
+router.get('/security', authenticateToken, requirePermission('settings:read'), async (req, res) => {
+  try {
+    res.json(await getSecuritySettings(req.user.tenantId));
+  } catch (error) {
+    console.error('Security settings fetch error:', error.message);
+    res.status(500).json({ error: 'Failed to load security settings' });
+  }
+});
+
+router.put('/security', authenticateToken, requireRole('ADMIN'), async (req, res) => {
+  try {
+    const { idleLockMinutes, requireMfaForAdmins } = req.body || {};
+    const data = {};
+    if (idleLockMinutes !== undefined) {
+      const n = Number(idleLockMinutes);
+      if (!Number.isInteger(n) || n < IDLE_MIN || n > IDLE_MAX) {
+        return res.status(400).json({ error: `Lock after must be a whole number of minutes from ${IDLE_MIN} to ${IDLE_MAX}.`, code: 'VALIDATION_FAILED' });
+      }
+      data.idleLockMinutes = n;
+    }
+    if (requireMfaForAdmins !== undefined) {
+      if (typeof requireMfaForAdmins !== 'boolean') {
+        return res.status(400).json({ error: 'requireMfaForAdmins must be true or false.', code: 'VALIDATION_FAILED' });
+      }
+      // Switching it on would lock this Admin out at once unless they have it themselves.
+      if (requireMfaForAdmins && !(await enabledMfa(req.user.userId))) {
+        return res.status(409).json({ error: 'Set up two-step sign-in on your own account first, then require it.', code: 'MFA_REQUIRED_FIRST' });
+      }
+      data.requireMfaForAdmins = requireMfaForAdmins;
+    }
+    if (!Object.keys(data).length) return res.status(400).json({ error: 'Nothing to change.', code: 'VALIDATION_FAILED' });
+    await ensureDefaultBusinessProfile();
+    await prisma.businessProfile.update({ where: { id: profileIdFor(req.user.tenantId) }, data });
+    forgetSecuritySettings(req.user.tenantId);
+    auditService.safeLog(auditService.eventTypes.SETTINGS_UPDATE, {
+      ...auditService.contextFromReq(req),
+      entityType: 'BUSINESS_PROFILE',
+      entityId: profileIdFor(req.user.tenantId),
+      action: 'SECURITY_SETTINGS',
+      newValues: data,
+      riskLevel: 'HIGH',
+      description: `Security settings changed: ${Object.entries(data).map(([k, v]) => `${k}=${v}`).join(', ')}`,
+    });
+    res.json(await getSecuritySettings(req.user.tenantId));
+  } catch (error) {
+    console.error('Security settings update error:', error.message);
+    res.status(500).json({ error: 'Failed to update security settings' });
   }
 });
 

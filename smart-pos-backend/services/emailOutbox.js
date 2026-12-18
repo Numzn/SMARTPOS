@@ -20,7 +20,8 @@ const crypto = require('crypto');
 const prisma = require('../lib/prisma');
 const mailer = require('../lib/mailer');
 const { createInvitation } = require('../lib/invitations');
-const { invitationEmail } = require('../lib/emailTemplates');
+const { invitationEmail, staffInvitationEmail, accessNoticeEmail } = require('../lib/emailTemplates');
+const staffInvitations = require('../lib/staffInvitations');
 const platformAudit = require('./platformAudit');
 const { ACTIONS } = platformAudit;
 
@@ -66,7 +67,7 @@ async function claimDue(now) {
             ORDER BY e."nextAttemptAt"
             LIMIT ${BATCH_SIZE}
             FOR UPDATE SKIP LOCKED)
-    RETURNING o.id, o."tenantId", o."recipientEmail", o.attempts, o."lockToken"`;
+    RETURNING o.id, o.kind, o."tenantId", o."recipientEmail", o."staffInvitationId", o.detail, o.attempts, o."lockToken"`;
 }
 
 // What is kept on the row. A provider's own message can quote the address, so only
@@ -99,7 +100,7 @@ async function finish(row, status, { lastError = null, sentAt = null, nextAttemp
         targetType: 'EMAIL',
         targetId: row.id,
         tenantId: row.tenantId,
-        metadata: { kind: 'INVITATION', attempts: row.attempts },
+        metadata: { kind: row.kind || 'INVITATION', attempts: row.attempts },
       });
     }
     return true;
@@ -117,6 +118,8 @@ async function failAttempt(row, error) {
 }
 
 async function deliver(row) {
+  if (row.kind === 'STAFF_INVITATION') return deliverStaffInvitation(row);
+  if (row.kind === 'ACCESS_NOTICE') return deliverAccessNotice(row);
   const tenant = await prisma.tenant.findUnique({
     where: { id: row.tenantId },
     select: { status: true, tradingName: true },
@@ -164,6 +167,57 @@ async function deliver(row) {
     return failAttempt(row, error);
   }
 
+  return finish(row, 'SENT', { sentAt: new Date(), audit: ACTIONS.EMAIL_SENT });
+}
+
+/** A staff member's invitation: checked, then given a new link at send time, like the administrator one. */
+async function deliverStaffInvitation(row) {
+  let prepared = null;
+  try {
+    const cfg = mailer.readConfig();
+    mailer.assertReady(cfg);
+    prepared = await staffInvitations.prepareSend(row);
+    if (prepared.skip) {
+      return finish(row, 'CANCELLED', { lastError: prepared.skip, audit: ACTIONS.EMAIL_CANCELLED });
+    }
+    const message = staffInvitationEmail({
+      businessName: prepared.businessName,
+      inviterName: prepared.inviterName,
+      roleLabel: prepared.roleLabel,
+      accessEndsAt: prepared.inv.accessEndsAt,
+      inviteUrl: `${cfg.appUrl}/invite/${prepared.link.token}`,
+    });
+    await mailer.send({ to: row.recipientEmail, ...message }, cfg);
+  } catch (error) {
+    if (prepared && prepared.inv) await staffInvitations.abandonLink(prepared.inv.id);
+    return failAttempt(row, error);
+  }
+  return finish(row, 'SENT', { sentAt: new Date(), audit: ACTIONS.EMAIL_SENT });
+}
+
+/** "Someone was given Admin, Auditor or Owner access": a fixed notice to an Owner. No link, no secret. */
+async function deliverAccessNotice(row) {
+  const tenant = await prisma.tenant.findUnique({ where: { id: row.tenantId }, select: { status: true, tradingName: true } });
+  if (!tenant || tenant.status !== 'ACTIVE') {
+    return finish(row, 'CANCELLED', { lastError: 'Customer is not active.', audit: ACTIONS.EMAIL_CANCELLED });
+  }
+  try {
+    const cfg = mailer.readConfig();
+    mailer.assertReady(cfg);
+    const d = row.detail || {};
+    const message = accessNoticeEmail({
+      businessName: tenant.tradingName,
+      granteeName: d.granteeName,
+      roleLabel: d.role === 'OWNER' ? 'Owner' : staffInvitations.ROLE_LABELS[d.role],
+      grantedBy: d.grantedBy,
+      via: d.via,
+      at: d.at,
+      reviewUrl: `${cfg.appUrl}/users`,
+    });
+    await mailer.send({ to: row.recipientEmail, ...message }, cfg);
+  } catch (error) {
+    return failAttempt(row, error);
+  }
   return finish(row, 'SENT', { sentAt: new Date(), audit: ACTIONS.EMAIL_SENT });
 }
 

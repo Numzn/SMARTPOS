@@ -1,22 +1,22 @@
 'use strict';
 
 /**
- * Set up or remove the second sign-in step on your own account. Offered to
- * platform accounts. Mounted at /api/users/mfa.
+ * Set up or remove the second sign-in step on your own account. Offered to every
+ * signed-in person (a business can require it of its Admins). Mounted at /api/users/mfa.
  */
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const prisma = require('../lib/prisma');
 const { authenticateAccount } = require('../middleware/auth');
-const { requirePlatformOwner } = require('../middleware/platform');
 const { issueToken } = require('../lib/issueToken');
 const { newSecret, verifyTotp } = require('../lib/totp');
 const { seal, unseal, hashRecovery, newRecoveryCodes, consumeCode, enabledMfa } = require('../lib/mfa');
 const { loginLimiter } = require('../middleware/rateLimit');
 const auditService = require('../services/auditService');
+const { forgetMfaState } = require('../lib/securitySettings');
 
 const router = express.Router();
-router.use(authenticateAccount, requirePlatformOwner);
+router.use(authenticateAccount);
 
 const handle = (fn) => async (req, res) => {
   try {
@@ -86,6 +86,7 @@ router.post('/disable', loginLimiter, handle(async (req, res) => {
   if (!(await passwordMatches(req.user.userId, req.body?.password))) return refuse(res, 'Password is incorrect.');
   if (!(await consumeCode(mfa, req.body?.code))) return refuse(res, 'That code is not right.');
   await prisma.userMfa.delete({ where: { userId: req.user.userId } });
+  forgetMfaState(req.user.userId);
   audit(req, 'MFA_DISABLED', 'Two-step sign-in turned off');
   res.json({ enabled: false });
 }));

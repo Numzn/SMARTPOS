@@ -426,6 +426,9 @@ async function cleanupTestData() {
   // Shift deletion cascades to shift_cash_movements; must happen before the
   // user delete below (Shift.userId is onDelete: Restrict).
   await prisma.shift.deleteMany({ where: { user: { email: { contains: '@smartpos.test' } } } });
+  await prisma.staffInvitation.deleteMany({ where: { email: { endsWith: '@staffinv.test' } } });
+  await prisma.emailOutbox.deleteMany({ where: { OR: [{ recipientEmail: { endsWith: '@staffinv.test' } }, { recipientEmail: { endsWith: '@smartpos.test' } }] } });
+  await prisma.user.deleteMany({ where: { email: { endsWith: '@staffinv.test' } } });
   await prisma.user.deleteMany({ where: { email: { contains: '@smartpos.test' } } });
   await prisma.user.deleteMany({ where: { email: { endsWith: '@cashier.invalid' } } });
 

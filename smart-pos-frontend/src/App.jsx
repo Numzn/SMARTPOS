@@ -123,7 +123,7 @@ function App() {
               <Route
                 path="dashboard"
                 element={
-                  <ProtectedRoute requiredRole={['SUPERVISOR', 'MANAGER', 'ADMIN', 'VIEWER']}>
+                  <ProtectedRoute requiredRole={['SUPERVISOR', 'MANAGER', 'ADMIN', 'VIEWER', 'AUDITOR']}>
                     <Dashboard />
                   </ProtectedRoute>
                 }

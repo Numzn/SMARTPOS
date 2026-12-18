@@ -18,7 +18,9 @@ const IdleLockGuard = () => {
   const { user, locked, lock, pinLogin, logout } = useAuth();
   const navigate = useNavigate();
   const active = Boolean(user?.pinOnly) && Boolean(getTillDevice());
-  const { warning } = useIdleLock({ enabled: active && !locked, minutes: IDLE_LOCK_MINUTES, onLock: lock });
+  // The business sets the time (Users, Security); until the profile arrives the default applies.
+  const minutes = user?.security?.idleLockMinutes || IDLE_LOCK_MINUTES;
+  const { warning } = useIdleLock({ enabled: active && !locked, minutes, onLock: lock });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [resetKey, setResetKey] = useState(0);

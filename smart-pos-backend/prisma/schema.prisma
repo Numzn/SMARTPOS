@@ -1890,6 +1890,10 @@ model BusinessProfile {
   // drawer balance reaches it. Never forces a drop, never assumes every drop
   // must equal the threshold exactly.
   safeDropThreshold Float?
+  // Minutes of no input before a PIN-only cashier's screen locks (5 to 60).
+  idleLockMinutes   Int      @default(10)
+  // When on, Admins and Owners must switch two-step sign-in on before they can use the system.
+  requireMfaForAdmins Boolean @default(false)
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
@@ -2033,6 +2037,9 @@ enum Role {
   SUPERVISOR
   CASHIER
   VIEWER
+  // Read-only access to everything an auditor needs (reports, audit trail), no changes,
+  // and an end date on the membership.
+  AUDITOR
 }
 
 // Configurable RBAC: the authoritative source of `role -> permission` grants
@@ -2505,6 +2512,7 @@ model Tenant {
   registration CustomerRegistration? @relation("RegistrationTenant", fields: [registrationId], references: [id])
   memberships  TenantMembership[]
   invitations  AdminInvitation[]
+  staffInvitations StaffInvitation[]
   emails       EmailOutbox[]
 
 
@@ -2611,6 +2619,10 @@ model TenantMembership {
   // use). One login can hold a different role in each business. Null means
   // "use the account-level User.role", which keeps older rows working.
   staffRole Role?
+  // The branch this person works at IN THIS BUSINESS (falls back to the account-level branch).
+  branchId  String?
+  // When their access ends (Auditors: 90 days by default). Null means no end date.
+  endsAt    DateTime?
   isActive  Boolean        @default(true)
   createdAt DateTime       @default(now())
 
@@ -2620,6 +2632,34 @@ model TenantMembership {
   @@unique([userId, tenantId])
   @@index([tenantId])
   @@map("tenant_memberships")
+}
+
+/// An emailed, single-use invitation to join a business as staff (not cashiers: they sign in
+/// with a PIN). Only a hash of the link is stored; the link is made when the email is sent.
+model StaffInvitation {
+  id             String    @id @default(cuid())
+  tenantId       String
+  email          String
+  staffRole      Role
+  branchId       String?
+  /// Access end date for the role (Auditors).
+  accessEndsAt   DateTime?
+  invitedById    String
+  tokenHash      String?   @unique
+  expiresAt      DateTime?
+  sentAt         DateTime?
+  /// Bumped on every resend, so each email has its own dedupe key.
+  sendCount      Int       @default(0)
+  usedAt         DateTime?
+  revokedAt      DateTime?
+  acceptedUserId String?
+  createdAt      DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, email])
+  @@index([tenantId, createdAt])
+  @@map("staff_invitations")
 }
 
 // Single-use, expiring invitation for a company administrator. Only the
@@ -2644,6 +2684,8 @@ model AdminInvitation {
 
 enum EmailOutboxKind {
   INVITATION
+  STAFF_INVITATION
+  ACCESS_NOTICE
 }
 
 enum EmailOutboxStatus {
@@ -2663,6 +2705,10 @@ model EmailOutbox {
   status         EmailOutboxStatus @default(PENDING)
   tenantId       String
   recipientEmail String
+  // The staff invitation this email is for (STAFF_INVITATION), or the one that triggered a notice.
+  staffInvitationId String?
+  // Non-secret facts for a notice email (who was given which role, by whom).
+  detail         Json?
   dedupeKey      String            @unique
   attempts       Int               @default(0)
   nextAttemptAt  DateTime          @default(now())

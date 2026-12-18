@@ -73,6 +73,34 @@ export const ROLE_DESCRIPTIONS = {
   SUPERVISOR: 'Till-floor authority — approves cashier reversals and discounts via PIN, otherwise works a till like a cashier',
   CASHIER: 'Till only — sell, refund, manage their own shift and customers',
   VIEWER: 'Read-only access to products, inventory, sales and reports',
+  AUDITOR: 'Read-only, including the audit trail and reports; no staff or customer records; access ends on a set date',
+};
+
+export const ROLE_LABELS = {
+  ADMIN: 'Administrator',
+  MANAGER: 'Manager',
+  SUPERVISOR: 'Supervisor',
+  CASHIER: 'Cashier',
+  VIEWER: 'Viewer',
+  AUDITOR: 'Auditor',
+};
+
+/** Staff invited by email (Owner and Admin). Cashiers are added with a PIN instead. */
+export const invitationApi = {
+  list: () => apiFetch('/users/invitations'),
+  create: ({ email, role, branchId, accessEndsAt }) =>
+    apiFetch('/users/invitations', {
+      method: 'POST',
+      body: JSON.stringify({ email, role, ...(branchId ? { branchId } : {}), ...(accessEndsAt ? { accessEndsAt } : {}) }),
+    }),
+  resend: (id) => apiFetch(`/users/invitations/${id}/resend`, { method: 'POST' }),
+  revoke: (id) => apiFetch(`/users/invitations/${id}`, { method: 'DELETE' }),
+};
+
+/** Business security rules: when a PIN-only till locks, and whether Admins must use two-step sign-in. */
+export const securityApi = {
+  get: () => apiFetch('/settings/security'),
+  save: (changes) => apiFetch('/settings/security', { method: 'PUT', body: JSON.stringify(changes) }),
 };
 
 // Roles that can hold a supervisor step-up PIN (POS Control Phase 1) — kept
