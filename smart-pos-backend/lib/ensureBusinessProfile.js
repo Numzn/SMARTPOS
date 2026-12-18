@@ -19,10 +19,10 @@ const DEFAULT_FOOTER_LINES = [
  * Creates the merchant's receipt profile if it has none. With no merchant named
  * (startup, the seed) it is the original workspace's.
  */
-async function ensureDefaultBusinessProfile(tenantId = currentTenantId() || ORIGINAL_WORKSPACE) {
+async function ensureDefaultBusinessProfile(tenantId = currentTenantId() || ORIGINAL_WORKSPACE, client = prisma) {
   const original = tenantId === ORIGINAL_WORKSPACE;
   // Another merchant starts from its own registered name and TPIN, never the demo store's.
-  const own = original ? null : await prisma.tenant.findUnique({ where: { id: tenantId } });
+  const own = original ? null : await client.tenant.findUnique({ where: { id: tenantId } });
   const tpin = original ? process.env.BUSINESS_TPIN || '1000000000' : (own && own.tpin) || '';
   const tradingName = original
     ? process.env.BUSINESS_TRADING_NAME || 'NUMZPAY DEMO STORE'
@@ -30,7 +30,7 @@ async function ensureDefaultBusinessProfile(tenantId = currentTenantId() || ORIG
   const id = profileIdFor(tenantId);
 
   return runWithTenant(tenantId, () =>
-    prisma.businessProfile.upsert({
+    client.businessProfile.upsert({
       where: { id },
       update: {},
       create: {

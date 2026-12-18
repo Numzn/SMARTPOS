@@ -9,7 +9,7 @@ const { newSessionId, isTokenRevoked } = require('../lib/sessions');
 const { mfaSetupRequired, mfaGateExempt } = require('../lib/securitySettings');
 const zraDevice = require('../lib/zraDevice');
 
-const DEFAULT_BRANCH = 'main';
+const { defaultBranchCode } = require('../lib/branchCode');
 
 /**
  * Enhanced Authentication & Authorization Middleware
@@ -239,7 +239,7 @@ const buildAuthenticator = (enforceTenant) => async (req, res, next) => {
         ...decoded,
         role: effectiveRole,
         // The branch this person works at in THIS business, else their account-level branch.
-        branchId: (decision.ok && decision.membership.branchId) || user.branchId || DEFAULT_BRANCH,
+        branchId: (decision.ok && decision.membership.branchId) || user.branchId || defaultBranchCode(scopeTenantId),
         permissions: await getEffectivePermissions(effectiveRole, scopeTenantId),
         ...tenantContext,
       };
@@ -430,7 +430,7 @@ const optionalAuth = async (req, res, next) => {
         req.user = {
           ...decoded,
           role: user.role,
-          branchId: user.branchId || DEFAULT_BRANCH,
+          branchId: user.branchId || defaultBranchCode(),
           permissions: await getEffectivePermissions(user.role),
         };
       }

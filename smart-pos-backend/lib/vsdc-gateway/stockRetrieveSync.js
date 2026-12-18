@@ -25,6 +25,7 @@
  * retrieveAndSync's error handling.
  */
 const prisma = require('../prisma');
+const { defaultBranchCode } = require('../../lib/branchCode');
 const transport = require('./transport');
 const endpointAdapter = require('./endpointAdapter');
 
@@ -112,7 +113,7 @@ async function getOrCreateCursor(branchId) {
  * (or was already present — a partial-failure retry is safe precisely
  * because already-persisted rows are deduped, not reprocessed).
  */
-async function retrieveAndSync({ branchId = 'main' } = {}) {
+async function retrieveAndSync({ branchId = defaultBranchCode() } = {}) {
   const cursor = await getOrCreateCursor(branchId);
   const requestedLastReqDt = cursor.lastReqDt;
 

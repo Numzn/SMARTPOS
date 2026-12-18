@@ -123,7 +123,7 @@ router.post('/checkout', authenticateToken, requirePermission('sales:write'), as
     });
   } catch (error) {
     console.error('Checkout error:', error);
-    res.status(error.status || 500).json({ error: error.message || 'Checkout failed', code: error.code });
+    res.status(error.status || 500).json({ error: error.message || 'Checkout failed', code: error.code === 'ZRA_NOT_CONFIGURED' ? error.code : undefined });
   }
 });
 
@@ -162,7 +162,7 @@ router.post('/:id/refund', authenticateToken, requirePermission('sales:refund'),
     });
   } catch (error) {
     console.error('Refund error:', error);
-    res.status(error.status || 500).json({ error: error.message || 'Refund failed' });
+    res.status(error.status || 500).json({ error: error.message || 'Refund failed', code: error.code === 'ZRA_NOT_CONFIGURED' ? error.code : undefined });
   }
 });
 
@@ -218,7 +218,7 @@ router.post('/:id/debit-note', authenticateToken, requirePermission('sales:refun
     });
   } catch (error) {
     console.error('Debit note error:', error);
-    res.status(error.status || 500).json({ error: error.message || 'Debit note failed' });
+    res.status(error.status || 500).json({ error: error.message || 'Debit note failed', code: error.code === 'ZRA_NOT_CONFIGURED' ? error.code : undefined });
   }
 });
 
@@ -268,7 +268,7 @@ router.post('/', authenticateToken, requirePermission('sales:write'), async (req
     res.status(201).json(sale);
   } catch (error) {
     console.error('Error creating sale:', error);
-    res.status(error.status || 500).json({ error: error.message || 'Failed to create sale' });
+    res.status(error.status || 500).json({ error: error.message || 'Failed to create sale', code: error.code === 'ZRA_NOT_CONFIGURED' ? error.code : undefined });
   }
 });
 
@@ -295,7 +295,7 @@ router.post('/:id/fiscalize', authenticateToken, requirePermission('sales:write'
     });
   } catch (error) {
     console.error('Fiscalize error:', error);
-    res.status(error.status || 500).json({ error: error.message || 'Fiscalization failed' });
+    res.status(error.status || 500).json({ error: error.message || 'Fiscalization failed', code: error.code === 'ZRA_NOT_CONFIGURED' ? error.code : undefined });
   }
 });
 

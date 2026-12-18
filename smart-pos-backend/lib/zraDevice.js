@@ -254,6 +254,16 @@ async function prime(tenantId) {
   cache.set(tenantId, { at: Date.now(), fingerprint: fp, instance: factory(row, password), reason: null });
 }
 
+/**
+ * Refuse, before anything is written, work that must reach ZRA when this business has no usable tax
+ * device. A sale started without one would reserve stock and then fail at the fiscal step.
+ */
+async function assertConfigured(tenantId) {
+  if (!tenantId || tenantId === ORIGINAL_WORKSPACE) return;
+  await prime(tenantId);
+  instanceFor(tenantId);
+}
+
 /** The connection for a business, straight from memory. Throws when it has none, never returns another's. */
 function instanceFor(tenantId) {
   const hit = cache.get(tenantId);
@@ -283,4 +293,5 @@ module.exports = {
   prime,
   forget,
   instanceFor,
+  assertConfigured,
 };

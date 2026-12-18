@@ -8,14 +8,14 @@ const router = express.Router();
 const prisma = require('../../lib/prisma');
 const { authenticateToken, requirePermission } = require('../../middleware/auth');
 const { receiveStock } = require('../../lib/receiving');
-const { DEFAULT_BRANCH } = require('../../lib/inventoryStock');
+const { defaultBranchCode } = require('../../lib/inventoryStock');
 const stockSyncService = require('../../services/stockSyncService');
 const auditService = require('../../services/auditService');
 
 // Get all inventory with product details and expiry tracking
 router.get('/', authenticateToken, requirePermission('inventory:read'), async (req, res) => {
   try {
-    const { branchId = 'main', lowStockOnly = false, category, includeExpired = false, expiryFilter } = req.query;
+    const { branchId = defaultBranchCode(), lowStockOnly = false, category, includeExpired = false, expiryFilter } = req.query;
     
     console.log('🔍 Fetching inventory for branch:', branchId);
     
@@ -194,7 +194,7 @@ router.post('/receive', authenticateToken, requirePermission('inventory:write'),
       batchNumber,
       expiryDate,
       receivedDate = new Date(),
-      branchId = 'main'
+      branchId = defaultBranchCode()
     } = req.body;
     
     const userId = req.user.userId;
@@ -265,7 +265,7 @@ router.post('/receive', authenticateToken, requirePermission('inventory:write'),
  */
 router.get('/export', authenticateToken, requirePermission('inventory:read'), async (req, res) => {
   try {
-    const branchId = req.query.branchId || DEFAULT_BRANCH;
+    const branchId = req.query.branchId || defaultBranchCode();
     const csv = await exportInventoryCsv({ branchId });
     const filename = `stock_take_${branchId}_${new Date().toISOString().slice(0, 10)}.csv`;
 
@@ -295,7 +295,7 @@ router.get('/export', authenticateToken, requirePermission('inventory:read'), as
  */
 router.post('/import', authenticateToken, requirePermission('inventory:write'), async (req, res) => {
   try {
-    const { csv, commit, branchId = DEFAULT_BRANCH, reason } = req.body || {};
+    const { csv, commit, branchId = defaultBranchCode(), reason } = req.body || {};
     if (typeof csv !== 'string' || !csv.trim()) {
       return res.status(400).json({ error: 'No CSV content was provided' });
     }

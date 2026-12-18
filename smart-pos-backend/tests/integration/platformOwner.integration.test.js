@@ -6,6 +6,7 @@ import bcrypt from 'bcryptjs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import testData from '../helpers/testData.js';
+import removeWorkspaces from '../helpers/removeWorkspaces.js';
 import platformRouter from '../../routes/platform.js';
 import publicRoutes from '../../routes/public.js';
 import usersRouter from '../../routes/users.js';
@@ -65,6 +66,7 @@ let startedAt;
 async function cleanupPlatformData() {
   await prisma.adminInvitation.deleteMany({ where: { OR: [{ email: { endsWith: '@platform.test' } }, { tenant: { contactEmail: { endsWith: '@platform.test' } } }] } });
   await prisma.tenantMembership.deleteMany({ where: { tenant: { contactEmail: { endsWith: '@platform.test' } } } });
+  await removeWorkspaces(prisma, { contactEmail: { endsWith: '@platform.test' } });
   await prisma.tenant.deleteMany({ where: { contactEmail: { endsWith: '@platform.test' } } });
   await prisma.customerRegistration.deleteMany({ where: { contactEmail: { endsWith: '@platform.test' } } });
   await prisma.user.deleteMany({ where: { email: { endsWith: '@platform.test' } } });
@@ -475,21 +477,21 @@ describe('workspace access and suspension', () => {
     return { ...created, user, pw };
   }
 
-  it('a freshly provisioned customer admin is refused business data: workspace not available yet', async () => {
+  it('a freshly provisioned customer admin can sign in and sees only their own, empty, business', async () => {
     const { user, pw } = await activeAdmin();
     const login = await request(app).post('/api/users/login').send({ email: user.email, password: pw });
-    expect(login.status).toBe(403);
-    expect(login.body.code).toBe('WORKSPACE_NOT_AVAILABLE');
-    expect(login.body.token).toBeUndefined();
-    for (const url of ['/api/users', '/api/customers']) {
-      const res = await request(app).get(url).set(auth(user));
-      expect(res.status).toBe(403);
-      expect(res.body.code).toBe('WORKSPACE_NOT_AVAILABLE');
-    }
-    // Their own account endpoints still work, so the UI can explain the state.
+    expect(login.status).toBe(200);
+    expect(login.body.token).toBeTruthy();
+    const people = await request(app).get('/api/users').set(auth(user));
+    expect(people.status).toBe(200);
+    expect(JSON.stringify(people.body)).toContain(user.email);
+    expect(JSON.stringify(people.body)).not.toContain('admin@smartpos.com');
+    const customers = await request(app).get('/api/customers').set(auth(user));
+    expect(customers.status).toBe(200);
+    expect([].concat(customers.body.customers || customers.body)).toHaveLength(0);
     const profile = await request(app).get('/api/users/profile').set(auth(user));
     expect(profile.status).toBe(200);
-    expect(profile.body.workspace).toMatchObject({ ok: false, code: 'WORKSPACE_NOT_AVAILABLE' });
+    expect(profile.body.workspace).toMatchObject({ ok: true });
     expect(profile.body.tenant.name).toMatch(/^TEST-Co-/);
   });
 
@@ -568,7 +570,7 @@ describe('workspace access and suspension', () => {
     expect(detail.body.members.some((m) => m.email === user.email)).toBe(true);
     await request(app).post(`/api/platform/customers/${tenant.id}/reactivate`).set(auth(owner));
     const login2 = await request(app).post('/api/users/login').send({ email: user.email, password: pw });
-    expect(login2.body.code).toBe('WORKSPACE_NOT_AVAILABLE');
+    expect(login2.status).toBe(200);
   });
 
   it('a removed membership loses access on the next request', async () => {

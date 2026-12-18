@@ -5,12 +5,12 @@
  */
 
 const prisma = require('../prisma');
-const { DEFAULT_BRANCH } = require('../inventoryStock');
+const { defaultBranchCode } = require('../inventoryStock');
 const { staffMember } = require('../staff');
 
 const VALID_ATTENDANT_STATUSES = ['ACTIVE', 'INACTIVE'];
 
-async function createAttendant({ name, attendantCode, branchId = DEFAULT_BRANCH, userId } = {}) {
+async function createAttendant({ name, attendantCode, branchId = defaultBranchCode(), userId } = {}) {
   if (!name || !String(name).trim()) {
     const err = new Error('name is required');
     err.status = 400;

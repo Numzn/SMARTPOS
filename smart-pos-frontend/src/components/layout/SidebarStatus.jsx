@@ -1,6 +1,7 @@
 const STATUS_STYLES = {
   connected: { dot: 'bg-emerald-500', label: 'Connected' },
   'not initialized': { dot: 'bg-amber-500', label: 'Not initialized' },
+  'not set up': { dot: 'bg-amber-500', label: 'Not set up' },
   offline: { dot: 'bg-red-500', label: 'Offline' },
   'status unavailable': { dot: 'bg-sidebar-text-section', label: 'Unavailable' },
   checking: { dot: 'bg-sidebar-text-section animate-pulse', label: 'Checking…' },

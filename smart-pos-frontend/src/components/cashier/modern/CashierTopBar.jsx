@@ -17,6 +17,7 @@ const PRINTER_LABEL = { ready: 'Connected', error: 'Error', none: 'Not configure
 const ZRA_STATE = {
   connected: 'ok',
   'not initialized': 'warning',
+  'not set up': 'warning',
   offline: 'offline',
   'status unavailable': 'neutral',
   checking: 'neutral',
@@ -24,6 +25,7 @@ const ZRA_STATE = {
 const ZRA_LABEL = {
   connected: 'Connected',
   'not initialized': 'Not initialized',
+  'not set up': 'Not set up',
   offline: 'Offline',
   'status unavailable': 'Status unavailable',
   checking: 'Checking…',

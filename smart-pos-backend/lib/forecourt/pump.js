@@ -5,11 +5,11 @@
  */
 
 const prisma = require('../prisma');
-const { DEFAULT_BRANCH } = require('../inventoryStock');
+const { defaultBranchCode } = require('../inventoryStock');
 
 const VALID_PUMP_STATUSES = ['ACTIVE', 'INACTIVE', 'MAINTENANCE'];
 
-async function createPump({ code, name, branchId = DEFAULT_BRANCH } = {}) {
+async function createPump({ code, name, branchId = defaultBranchCode() } = {}) {
   if (!code || !String(code).trim()) {
     const err = new Error('code is required');
     err.status = 400;

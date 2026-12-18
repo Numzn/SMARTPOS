@@ -36,6 +36,7 @@ async function createTestSale() {
     console.log('Creating test sale...');
     const sale = await prisma.sale.create({
       data: {
+        tenantId: 'tenant_legacy_default',
         userId: user.id,
         total: 255.00,
         subtotal: 220.00,
@@ -45,6 +46,7 @@ async function createTestSale() {
         saleItems: {
           create: [
             {
+              tenantId: 'tenant_legacy_default',
               productId: product.id,
               quantity: 10,
               price: 25.50,

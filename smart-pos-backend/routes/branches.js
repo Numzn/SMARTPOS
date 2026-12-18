@@ -5,6 +5,7 @@ const vsdcService = require('../services/vsdcService');
 const auditService = require('../services/auditService');
 const { authenticateToken, requirePermission } = require('../middleware/auth');
 const { ensureDefaultBranch } = require('../lib/ensureDefaultBranch');
+const { branchCodeFor, displayCode } = require('../lib/branchCode');
 
 const UPDATABLE_FIELDS = [
   'name',
@@ -62,7 +63,7 @@ async function registerBranchWithZRA(branch) {
     mgrNm: branch.managerName || 'Manager',
     mgrTelNo: branch.managerPhone || branch.phone || '',
     mgrEmail: branch.email || '',
-    hqYn: branch.code === 'HQ' || branch.code === 'main' ? 'Y' : 'N',
+    hqYn: displayCode(branch.code) === 'HQ' || displayCode(branch.code) === 'main' ? 'Y' : 'N',
     fstRegYn: 'Y',
     mapngYn: 'N',
     mrcNo: '',
@@ -112,6 +113,7 @@ router.get('/', authenticateToken, requirePermission('settings:read'), async (re
       success: true,
       branches: branches.map((branch) => ({
         ...branch,
+        displayCode: displayCode(branch.code),
         salesCount: branch._count.sales,
         usersCount: branch._count.users,
         zraStatus: branch.zraRegistered ? 'REGISTERED' : 'PENDING',
@@ -163,6 +165,7 @@ router.get('/:id', authenticateToken, requirePermission('settings:read'), async 
       success: true,
       branch: {
         ...branch,
+        displayCode: displayCode(branch.code),
         salesCount: branch._count.sales,
         usersCount: branch._count.users,
         zraDetails,
@@ -207,7 +210,9 @@ router.post('/', authenticateToken, requirePermission('settings:write'), async (
       });
     }
 
-    const existingBranch = await prisma.branch.findUnique({ where: { code: normalizedCode } });
+    // Codes are unique system-wide, so each business's own codes carry a hidden suffix (lib/branchCode.js).
+    const storedCode = branchCodeFor(req.user.tenantId, normalizedCode);
+    const existingBranch = await prisma.branch.findUnique({ where: { code: storedCode } });
     if (existingBranch) {
       return res.status(409).json({ success: false, error: 'Branch code already exists' });
     }
@@ -218,7 +223,7 @@ router.post('/', authenticateToken, requirePermission('settings:write'), async (
     const branch = await prisma.branch.create({
       data: {
         name,
-        code: normalizedCode,
+        code: storedCode,
         bhfId,
         address,
         phone,
@@ -258,7 +263,7 @@ router.post('/', authenticateToken, requirePermission('settings:write'), async (
 
     res.status(201).json({
       success: true,
-      branch,
+      branch: { ...branch, displayCode: displayCode(branch.code) },
       zraRegistration,
       message: 'Branch created successfully',
     });
@@ -301,7 +306,7 @@ router.put('/:id', authenticateToken, requirePermission('settings:write'), async
 
     res.json({
       success: true,
-      branch: updatedBranch,
+      branch: { ...updatedBranch, displayCode: displayCode(updatedBranch.code) },
       zraUpdate,
       message: 'Branch updated successfully',
     });
@@ -375,7 +380,7 @@ router.delete('/:id', authenticateToken, requirePermission('settings:write'), as
     if (!branch) {
       return res.status(404).json({ success: false, error: 'Branch not found' });
     }
-    if (branch.code === 'main') {
+    if (displayCode(branch.code) === 'main') {
       return res.status(400).json({ success: false, error: 'Cannot deactivate the default main branch' });
     }
 

@@ -1,4 +1,5 @@
 const vsdcService = require('./vsdcService');
+const { defaultBranchCode } = require('../lib/branchCode');
 const auditService = require('./auditService');
 const zraCodesService = require('./zraCodesService');
 const prisma = require('../lib/prisma');
@@ -250,14 +251,14 @@ async function syncRecentMovements(options = {}) {
 }
 
 /** Fire-and-forget sync for a sale reference; never throws. */
-function syncAfterSale(saleId, branchId = 'main') {
+function syncAfterSale(saleId, branchId = defaultBranchCode()) {
   syncRecentMovements({ referenceId: saleId, branchId }).catch((err) => {
     console.warn('[stockSyncService] post-sale sync failed:', err.message);
   });
 }
 
 /** Fire-and-forget sync for one or more movement ids; never throws. */
-function syncAfterMovements(movementIds, branchId = 'main') {
+function syncAfterMovements(movementIds, branchId = defaultBranchCode()) {
   const ids = (Array.isArray(movementIds) ? movementIds : [movementIds]).filter(Boolean);
   if (ids.length === 0) return;
 

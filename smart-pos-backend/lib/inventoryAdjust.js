@@ -15,6 +15,7 @@
  */
 
 const { deductBatchesFifo } = require('./inventoryStock');
+const { defaultBranchCode } = require('../lib/branchCode');
 
 const ADJUSTMENT_DIRECTION = {
   IN: 'IN',
@@ -60,7 +61,7 @@ async function applyStockAdjustment(
     // DateTime column — the ZRA yyyymmdd string form is produced at
     // submission time, not stored.
     ocrnDt = new Date(),
-    branchId = 'main',
+    branchId = defaultBranchCode(),
     userId,
   }
 ) {

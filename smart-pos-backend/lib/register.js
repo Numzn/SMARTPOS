@@ -6,9 +6,9 @@
  */
 
 const prisma = require('./prisma');
-const { DEFAULT_BRANCH } = require('./inventoryStock');
+const { defaultBranchCode } = require('./inventoryStock');
 
-async function createRegister({ code, name, branchId = DEFAULT_BRANCH }) {
+async function createRegister({ code, name, branchId = defaultBranchCode() }) {
   if (!code || !String(code).trim()) {
     const err = new Error('code is required');
     err.status = 400;

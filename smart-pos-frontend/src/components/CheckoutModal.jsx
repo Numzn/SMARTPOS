@@ -323,6 +323,15 @@ const CheckoutModal = ({
         setSaleId(err.data.sale.id);
         setZraState('failed');
       }
+      if (err.data?.code === 'ZRA_NOT_CONFIGURED') {
+        // Nothing was recorded: the server refuses before it reserves any stock.
+        setZraState('failed');
+        setError(
+          'This business has not set up its ZRA tax device yet, so it cannot sell. No sale was recorded. ' +
+            'Ask an administrator to set it up under ZRA Sync, "Your ZRA tax device".'
+        );
+        return;
+      }
       setError(
         err.status === 409 || err.data?.code === 'PRODUCTS_NOT_REGISTERED'
           ? err.message || err.data?.error || 'One or more items are not registered with ZRA.'

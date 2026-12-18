@@ -9,7 +9,7 @@ const {
   assertSufficientStock,
   reserveStockForSale,
   releaseStockReservationForSale,
-  DEFAULT_BRANCH,
+  defaultBranchCode,
 } = require('./inventoryStock');
 const { assertRegisteredProducts } = require('./productRegistration');
 const { consumeApproval } = require('./approval');
@@ -17,6 +17,8 @@ const { staffMember } = require('./staff');
 const { getDiscountPolicy, canApplyDiscount, canRequestDiscount } = require('./discountPolicy');
 const zraInvoiceService = require('../services/zraInvoice');
 const vsdcService = require('../services/vsdcService');
+const zraDevice = require('./zraDevice');
+const { currentTenantId } = require('./tenantContext');
 
 const saleInclude = {
   user: { select: { id: true, name: true, email: true } },
@@ -71,7 +73,7 @@ function parseSalePayload(body) {
     paymentMethod,
     tax,
     discount,
-    branchId = DEFAULT_BRANCH,
+    branchId = defaultBranchCode(),
     customerInfo,
     customerId,
     paymentDetails,
@@ -195,9 +197,11 @@ async function validateAndLockTillSession(tx, sessionId, userId, items) {
 
 async function createPendingSale(body) {
   const parsed = parseSalePayload(body);
+  // A business with no ZRA tax device cannot sell: stop here, before stock is reserved.
+  await zraDevice.assertConfigured(currentTenantId());
 
   return prisma.$transaction(async (tx) => {
-    const branchId = parsed.branchId || DEFAULT_BRANCH;
+    const branchId = parsed.branchId || defaultBranchCode();
 
     // Till-lock validation — see validateAndLockTillSession's own comment.
     // Optional: bare/admin sale creation that never opened a till session is
@@ -385,7 +389,7 @@ async function createPendingSale(body) {
   });
 }
 
-async function reserveStockForSaleRecord(sale, branchId = DEFAULT_BRANCH) {
+async function reserveStockForSaleRecord(sale, branchId = defaultBranchCode()) {
   await prisma.$transaction(async (tx) => {
     for (const item of sale.saleItems) {
       await reserveStockForSale(tx, {
@@ -427,7 +431,7 @@ function parseVsdcDate(value) {
  * and no reconciliation path scans COMPLETED sales for that drift. Both writes
  * therefore run against the same `tx`, inside one transaction.
  */
-async function completeSaleAfterFiscalSuccess(saleId, zra, fiscalPayload = {}, branchId = DEFAULT_BRANCH) {
+async function completeSaleAfterFiscalSuccess(saleId, zra, fiscalPayload = {}, branchId = defaultBranchCode()) {
   const sale = await prisma.$transaction(async (tx) => {
     const updated = await tx.sale.update({
       where: { id: saleId },
@@ -487,7 +491,7 @@ async function completeSaleAfterFiscalSuccess(saleId, zra, fiscalPayload = {}, b
  * Submit sale to VSDC and complete or mark fiscal failure.
  * Stock is reserved before VSDC and deducted only after VSDC success.
  */
-async function finalizeSaleFiscally(saleId, { branchId = DEFAULT_BRANCH } = {}) {
+async function finalizeSaleFiscally(saleId, { branchId = defaultBranchCode() } = {}) {
   const ready = await vsdcService.isDeviceReady();
   if (!ready) {
     const init = await vsdcService.ensureDeviceInitialized();
@@ -634,7 +638,9 @@ async function finalizeSaleFiscally(saleId, { branchId = DEFAULT_BRANCH } = {}) 
  * Create a PENDING sale only after stock + registration gates (no VSDC/stock deduct).
  */
 async function createGatedPendingSale(body) {
-  const branchId = body.branchId || DEFAULT_BRANCH;
+  // First of all: a business with no ZRA tax device is told so, not "item not registered" or "no stock".
+  await zraDevice.assertConfigured(currentTenantId());
+  const branchId = body.branchId || defaultBranchCode();
   const parsed = parseSalePayload(body);
   await assertSufficientStock(parsed.items, branchId);
   await assertRegisteredProducts(parsed.items);
@@ -642,7 +648,7 @@ async function createGatedPendingSale(body) {
 }
 
 async function checkoutSale(body) {
-  const branchId = body.branchId || DEFAULT_BRANCH;
+  const branchId = body.branchId || defaultBranchCode();
   const pending = await createGatedPendingSale(body);
   return finalizeSaleFiscally(pending.id, { branchId });
 }

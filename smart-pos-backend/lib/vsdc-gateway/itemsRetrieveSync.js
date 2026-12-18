@@ -27,6 +27,7 @@
  * see zra-self-checklist.md item 10*'s row for the reasoning.
  */
 const prisma = require('../prisma');
+const { defaultBranchCode } = require('../../lib/branchCode');
 const transport = require('./transport');
 const endpointAdapter = require('./endpointAdapter');
 
@@ -89,7 +90,7 @@ async function getOrCreateCursor(branchId) {
  * after failure is safe because the write itself is an idempotent
  * overwrite, not an insert (no dedup step required, unlike item 28*).
  */
-async function retrieveAndSync({ branchId = 'main' } = {}) {
+async function retrieveAndSync({ branchId = defaultBranchCode() } = {}) {
   const cursor = await getOrCreateCursor(branchId);
   const requestedLastReqDt = cursor.lastReqDt;
 

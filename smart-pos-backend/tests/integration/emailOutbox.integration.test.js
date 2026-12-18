@@ -4,6 +4,7 @@ import express from 'express';
 import jwt from 'jsonwebtoken';
 import { createRequire } from 'node:module';
 import testData from '../helpers/testData.js';
+import removeWorkspaces from '../helpers/removeWorkspaces.js';
 import platformRouter from '../../routes/platform.js';
 import publicRoutes from '../../routes/public.js';
 import { hashToken } from '../../lib/platformTokens.js';
@@ -99,6 +100,7 @@ async function cleanupPlatformData() {
   await prisma.emailOutbox.deleteMany({ where: { tenant: tenants } });
   await prisma.adminInvitation.deleteMany({ where: { tenant: tenants } });
   await prisma.tenantMembership.deleteMany({ where: { tenant: tenants } });
+  await removeWorkspaces(prisma, tenants);
   await prisma.tenant.deleteMany({ where: tenants });
   await prisma.customerRegistration.deleteMany({ where: { contactEmail: { endsWith: '@platform.test' } } });
   await prisma.user.deleteMany({ where: { email: { endsWith: '@platform.test' } } });

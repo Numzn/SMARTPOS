@@ -10,7 +10,7 @@ const {
   receiveAgainstPurchaseOrder,
 } = require('../lib/purchasing');
 const { authenticateToken, requirePermission } = require('../middleware/auth');
-const { DEFAULT_BRANCH } = require('../lib/inventoryStock');
+const { defaultBranchCode } = require('../lib/inventoryStock');
 const auditService = require('../services/auditService');
 const purchaseSaveSync = require('../lib/vsdc-gateway/purchaseSaveSync');
 
@@ -80,7 +80,7 @@ router.post('/', authenticateToken, requirePermission('purchasing:write'), async
   try {
     const po = await createDraftPurchaseOrder({
       supplierId: req.body.supplierId,
-      branchId: req.body.branchId || DEFAULT_BRANCH,
+      branchId: req.body.branchId || defaultBranchCode(),
       items: req.body.items,
       expectedDate: req.body.expectedDate,
       notes: req.body.notes,
@@ -180,7 +180,7 @@ router.post('/:id/receive', authenticateToken, requirePermission('purchasing:wri
   try {
     const result = await receiveAgainstPurchaseOrder(req.params.id, {
       items: req.body.items,
-      branchId: req.body.branchId || DEFAULT_BRANCH,
+      branchId: req.body.branchId || defaultBranchCode(),
       userId: actorId(req),
       notes: req.body.notes,
       receivedDate: req.body.receivedDate,

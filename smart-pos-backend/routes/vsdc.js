@@ -4,7 +4,7 @@ const vsdcService = require('../services/vsdcService');
 const stockSyncService = require('../services/stockSyncService');
 const prisma = require('../lib/prisma');
 const { authenticateToken, requirePermission } = require('../middleware/auth');
-const { DEFAULT_BRANCH } = require('../lib/inventoryStock');
+const { defaultBranchCode } = require('../lib/inventoryStock');
 
 /**
  * GET /api/vsdc/status — device init status (no secrets exposed). This is
@@ -75,7 +75,7 @@ router.post('/stock/sync', authenticateToken, requirePermission('zra:sync'), asy
  */
 router.post('/stock/retrieve', authenticateToken, requirePermission('zra:sync'), async (req, res) => {
   try {
-    const branchId = req.body?.branchId || DEFAULT_BRANCH;
+    const branchId = req.body?.branchId || defaultBranchCode();
     const vsdcGateway = require('../lib/vsdc-gateway');
     const ready = await vsdcGateway.ensureReady();
     if (!ready.success) {
@@ -110,7 +110,7 @@ router.post('/stock/retrieve', authenticateToken, requirePermission('zra:sync'),
  */
 router.get('/stock/retrieve/status', authenticateToken, requirePermission('zra:read'), async (req, res) => {
   try {
-    const branchId = req.query.branchId || DEFAULT_BRANCH;
+    const branchId = req.query.branchId || defaultBranchCode();
     const cursor = await prisma.stockRetrievalCursor.findUnique({ where: { branchId } });
     res.json({
       branchId,
@@ -136,7 +136,7 @@ router.get('/stock/retrieve/status', authenticateToken, requirePermission('zra:r
  */
 router.post('/items/retrieve', authenticateToken, requirePermission('zra:sync'), async (req, res) => {
   try {
-    const branchId = req.body?.branchId || DEFAULT_BRANCH;
+    const branchId = req.body?.branchId || defaultBranchCode();
     const vsdcGateway = require('../lib/vsdc-gateway');
     const ready = await vsdcGateway.ensureReady();
     if (!ready.success) {
@@ -171,7 +171,7 @@ router.post('/items/retrieve', authenticateToken, requirePermission('zra:sync'),
  */
 router.get('/items/retrieve/status', authenticateToken, requirePermission('zra:read'), async (req, res) => {
   try {
-    const branchId = req.query.branchId || DEFAULT_BRANCH;
+    const branchId = req.query.branchId || defaultBranchCode();
     const cursor = await prisma.itemRetrievalCursor.findUnique({ where: { branchId } });
     res.json({
       branchId,
@@ -230,7 +230,7 @@ router.post('/purchases/sync', authenticateToken, requirePermission('zra:sync'),
  */
 router.post('/purchases/retrieve', authenticateToken, requirePermission('zra:sync'), async (req, res) => {
   try {
-    const branchId = req.body?.branchId || DEFAULT_BRANCH;
+    const branchId = req.body?.branchId || defaultBranchCode();
     const vsdcGateway = require('../lib/vsdc-gateway');
     const ready = await vsdcGateway.ensureReady();
     if (!ready.success) {
@@ -265,7 +265,7 @@ router.post('/purchases/retrieve', authenticateToken, requirePermission('zra:syn
  */
 router.get('/purchases/retrieve/status', authenticateToken, requirePermission('zra:read'), async (req, res) => {
   try {
-    const branchId = req.query.branchId || DEFAULT_BRANCH;
+    const branchId = req.query.branchId || defaultBranchCode();
     const cursor = await prisma.purchaseRetrievalCursor.findUnique({ where: { branchId } });
     res.json({
       branchId,
@@ -289,7 +289,7 @@ router.get('/purchases/retrieve/status', authenticateToken, requirePermission('z
  */
 router.post('/imports/retrieve', authenticateToken, requirePermission('zra:sync'), async (req, res) => {
   try {
-    const branchId = req.body?.branchId || DEFAULT_BRANCH;
+    const branchId = req.body?.branchId || defaultBranchCode();
     const vsdcGateway = require('../lib/vsdc-gateway');
     const ready = await vsdcGateway.ensureReady();
     if (!ready.success) {
@@ -324,7 +324,7 @@ router.post('/imports/retrieve', authenticateToken, requirePermission('zra:sync'
  */
 router.get('/imports/retrieve/status', authenticateToken, requirePermission('zra:read'), async (req, res) => {
   try {
-    const branchId = req.query.branchId || DEFAULT_BRANCH;
+    const branchId = req.query.branchId || defaultBranchCode();
     const cursor = await prisma.importRetrievalCursor.findUnique({ where: { branchId } });
     res.json({
       branchId,

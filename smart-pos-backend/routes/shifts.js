@@ -28,7 +28,7 @@ const { listStaff } = require('../lib/staff');
 const { createAdjustment, listAdjustments } = require('../lib/shiftAdjustment');
 const { listRegisters } = require('../lib/register');
 const { authenticateToken, requirePermission, requireAnyPermission } = require('../middleware/auth');
-const { DEFAULT_BRANCH } = require('../lib/inventoryStock');
+const { defaultBranchCode } = require('../lib/inventoryStock');
 const auditService = require('../services/auditService');
 
 // Any role that could plausibly be the one operating a till — the audience
@@ -118,7 +118,7 @@ router.get(
   requireAnyPermission('shifts:operate', 'shifts:recordMovement'),
   async (req, res) => {
     try {
-      const branchId = req.query.branchId || req.user.branchId || DEFAULT_BRANCH;
+      const branchId = req.query.branchId || req.user.branchId || defaultBranchCode();
       const shift = req.user.permissions.includes('shifts:operate')
         ? await getCurrentOperatingShiftForUser(req.user.userId, branchId)
         : await getOpenShiftForBranch(branchId);
@@ -247,7 +247,7 @@ router.get(
  */
 router.post('/open', authenticateToken, requirePermission('shifts:operate'), async (req, res) => {
   try {
-    const branchId = req.body.branchId || DEFAULT_BRANCH;
+    const branchId = req.body.branchId || defaultBranchCode();
     const shift = await openShift({
       userId: req.user.userId,
       branchId,
@@ -281,7 +281,7 @@ router.post('/open', authenticateToken, requirePermission('shifts:operate'), asy
  */
 router.post('/ensure', authenticateToken, requirePermission('shifts:operate'), async (req, res) => {
   try {
-    const branchId = req.body?.branchId || DEFAULT_BRANCH;
+    const branchId = req.body?.branchId || defaultBranchCode();
     const shift = await ensureShiftForLogin(req.user.userId, branchId);
     res.status(200).json(shift);
   } catch (error) {
@@ -301,7 +301,7 @@ router.post('/ensure', authenticateToken, requirePermission('shifts:operate'), a
  */
 router.get('/registers', authenticateToken, requirePermission('shifts:operate'), async (req, res) => {
   try {
-    const branchId = req.query.branchId || req.user.branchId || DEFAULT_BRANCH;
+    const branchId = req.query.branchId || req.user.branchId || defaultBranchCode();
     const registers = await listRegisters({ branchId });
     res.json(registers);
   } catch (error) {

@@ -1,4 +1,5 @@
 const express = require('express');
+const { defaultBranchCode } = require('../../lib/branchCode');
 const router = express.Router();
 const prisma = require('../../lib/prisma');
 const { authenticateToken, requirePermission } = require('../../middleware/auth');
@@ -25,7 +26,7 @@ const getExpiryStatus = (expiryDate) => {
 // Get expiry alerts
 router.get('/expiry-alerts', authenticateToken, requirePermission('inventory:read'), async (req, res) => {
   try {
-    const { days = 7, branchId = 'main' } = req.query;
+    const { days = 7, branchId = defaultBranchCode() } = req.query;
 
     console.log(`🔍 Fetching expiry alerts for next ${days} days`);
 

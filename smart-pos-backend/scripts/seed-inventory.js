@@ -88,7 +88,7 @@ const PRODUCT_SEEDS = [
 async function ensureCategory(name, description) {
   const existing = await prisma.category.findFirst({ where: { name } });
   if (existing) return existing;
-  return prisma.category.create({ data: { name, description } });
+  return prisma.category.create({ data: { tenantId: 'tenant_legacy_default', name, description } });
 }
 
 async function upsertProduct(seed, categoryId) {
@@ -106,6 +106,7 @@ async function upsertProduct(seed, categoryId) {
       minStockLevel: seed.minStockLevel,
     },
     create: {
+      tenantId: 'tenant_legacy_default',
       name: seed.name,
       description: seed.description,
       price: seed.price,
@@ -172,6 +173,7 @@ async function setInventoryStock(productId, qty, unitCost) {
     } else {
       await tx.inventoryBatch.create({
         data: {
+          tenantId: 'tenant_legacy_default',
           inventoryId: inventory.id,
           productId,
           batchNumber: `SEED-${Date.now()}`,

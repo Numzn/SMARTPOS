@@ -70,7 +70,7 @@ const CashierPinModal = ({ open, mode, cashier, branches = [], fixedBranch, onCl
           {isAdd && !fixedBranch && (
             <SelectField label="Branch" required value={branchId} onChange={(e) => setBranchId(e.target.value)}>
               <option value="">Choose a branch…</option>
-              {branches.map((b) => (<option key={b.code} value={b.code}>{b.name} ({b.code})</option>))}
+              {branches.map((b) => (<option key={b.code} value={b.code}>{b.name} ({b.displayCode || b.code})</option>))}
             </SelectField>
           )}
           <fieldset>

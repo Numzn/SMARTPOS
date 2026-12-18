@@ -3,8 +3,8 @@
  */
 
 const prisma = require('./prisma');
+const { defaultBranchCode } = require('./branchCode');
 
-const DEFAULT_BRANCH = 'main';
 
 function availableUnits(inventory) {
   const current = inventory?.currentStock ?? 0;
@@ -15,7 +15,7 @@ function availableUnits(inventory) {
 /**
  * Lock inventory row (SELECT … FOR UPDATE). Creates row if missing.
  */
-async function lockInventoryRow(tx, productId, branchId = DEFAULT_BRANCH) {
+async function lockInventoryRow(tx, productId, branchId = defaultBranchCode()) {
   await getOrCreateInventory(tx, productId, branchId);
 
   const rows = await tx.$queryRaw`
@@ -36,7 +36,7 @@ async function lockInventoryRow(tx, productId, branchId = DEFAULT_BRANCH) {
 /**
  * Ensure an inventory row exists for product + branch.
  */
-async function getOrCreateInventory(tx, productId, branchId = DEFAULT_BRANCH) {
+async function getOrCreateInventory(tx, productId, branchId = defaultBranchCode()) {
   let inventory = await tx.inventory.findUnique({
     where: {
       productId_branchId: { productId, branchId },
@@ -131,7 +131,7 @@ async function deductBatchesFifo(tx, { inventoryId, productId, quantity }) {
  * Validate cart lines against sellable stock (current − reserved).
  * Uses row locks when run inside a transaction.
  */
-async function assertSufficientStock(items, branchId = DEFAULT_BRANCH, prismaClient = prisma) {
+async function assertSufficientStock(items, branchId = defaultBranchCode(), prismaClient = prisma) {
   if (!Array.isArray(items) || items.length === 0) {
     const err = new Error('At least one item is required');
     err.status = 400;
@@ -165,7 +165,7 @@ async function assertSufficientStock(items, branchId = DEFAULT_BRANCH, prismaCli
 /**
  * Reserve stock while sale is being submitted to VSDC (fiscal lock pattern).
  */
-async function reserveStockForSale(tx, { productId, quantity, branchId = DEFAULT_BRANCH }) {
+async function reserveStockForSale(tx, { productId, quantity, branchId = defaultBranchCode() }) {
   const qty = Math.abs(parseInt(quantity, 10));
   if (!qty || qty < 1) {
     throw new Error(`Invalid quantity for product ${productId}`);
@@ -186,7 +186,7 @@ async function reserveStockForSale(tx, { productId, quantity, branchId = DEFAULT
 /**
  * Release reservation when fiscal submission fails or is reconciled as not found.
  */
-async function releaseStockReservationForSale(tx, sale, branchId = DEFAULT_BRANCH) {
+async function releaseStockReservationForSale(tx, sale, branchId = defaultBranchCode()) {
   for (const item of sale.saleItems || []) {
     const inv = await lockInventoryRow(tx, item.productId, branchId);
     const nextReserved = Math.max(0, (inv.reservedStock ?? 0) - item.quantity);
@@ -202,7 +202,7 @@ async function releaseStockReservationForSale(tx, sale, branchId = DEFAULT_BRANC
  */
 async function deductStockForSale(
   tx,
-  { productId, quantity, branchId = DEFAULT_BRANCH, userId, saleId }
+  { productId, quantity, branchId = defaultBranchCode(), userId, saleId }
 ) {
   const qty = Math.abs(parseInt(quantity, 10));
   if (!qty || qty < 1) {
@@ -281,7 +281,7 @@ async function deductStockForSale(
  */
 async function restoreStockForRefund(
   tx,
-  { productId, quantity, branchId = DEFAULT_BRANCH, userId, refundId }
+  { productId, quantity, branchId = defaultBranchCode(), userId, refundId }
 ) {
   const qty = Math.abs(parseInt(quantity, 10));
   if (!qty || qty < 1) {
@@ -388,7 +388,7 @@ async function reconcileReservedStock(prismaClient = prisma) {
 }
 
 module.exports = {
-  DEFAULT_BRANCH,
+  defaultBranchCode,
   availableUnits,
   lockInventoryRow,
   getOrCreateInventory,

@@ -59,7 +59,7 @@ const InviteStaffModal = ({ open, allowedRoles, branches, onClose, onSubmit, bus
         {branches.length > 0 && (
           <SelectField label="Branch (optional)" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
             <option value="">Not tied to a branch</option>
-            {branches.map((b) => (<option key={b.code} value={b.code}>{b.name} ({b.code})</option>))}
+            {branches.map((b) => (<option key={b.code} value={b.code}>{b.name} ({b.displayCode || b.code})</option>))}
           </SelectField>
         )}
         {role === 'AUDITOR' && (

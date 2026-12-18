@@ -2,13 +2,13 @@ import { describe, it, expect } from 'vitest';
 import productStockView from '../../lib/productStockView.js';
 import inventoryStock from '../../lib/inventoryStock.js';
 
-const { resolveProductStock, DEFAULT_BRANCH } = productStockView;
+const { resolveProductStock, defaultBranchCode } = productStockView;
 const { availableUnits } = inventoryStock;
 
 function productWith(currentStock, reservedStock) {
   return {
     minStockLevel: 0,
-    inventory: [{ branchId: DEFAULT_BRANCH, currentStock, reservedStock }],
+    inventory: [{ branchId: defaultBranchCode(), currentStock, reservedStock }],
     InventoryItem: [],
   };
 }

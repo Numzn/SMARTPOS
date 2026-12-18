@@ -7,7 +7,7 @@
  */
 
 const prisma = require('../prisma');
-const { DEFAULT_BRANCH } = require('../inventoryStock');
+const { defaultBranchCode } = require('../inventoryStock');
 const { determineFiscalPath } = require('./fiscalPolicy');
 const { fiscalizeTransaction } = require('./fiscalAdapter');
 
@@ -30,7 +30,7 @@ async function createFuelTransaction({
   customerType = 'B2C',
   invoiceRequested = false,
   shiftId,
-  branchId = DEFAULT_BRANCH,
+  branchId = defaultBranchCode(),
 } = {}) {
   if (!pumpId) {
     const err = new Error('pumpId is required');

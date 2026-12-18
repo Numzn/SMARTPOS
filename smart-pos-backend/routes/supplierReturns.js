@@ -3,7 +3,7 @@ const router = express.Router();
 const prisma = require('../lib/prisma');
 const { createSupplierReturn } = require('../lib/supplierReturn');
 const { authenticateToken, requirePermission } = require('../middleware/auth');
-const { DEFAULT_BRANCH } = require('../lib/inventoryStock');
+const { defaultBranchCode } = require('../lib/inventoryStock');
 const auditService = require('../services/auditService');
 
 const returnInclude = {
@@ -64,7 +64,7 @@ router.post('/', authenticateToken, requirePermission('purchasing:write'), async
   try {
     const supplierReturn = await createSupplierReturn({
       supplierId: req.body.supplierId,
-      branchId: req.body.branchId || DEFAULT_BRANCH,
+      branchId: req.body.branchId || defaultBranchCode(),
       items: req.body.items,
       reason: req.body.reason,
       userId: actorId(req),

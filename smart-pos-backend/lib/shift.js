@@ -4,7 +4,7 @@
  */
 
 const prisma = require('./prisma');
-const { DEFAULT_BRANCH } = require('./inventoryStock');
+const { defaultBranchCode } = require('./inventoryStock');
 const { nextSequentialNumber } = require('./sequentialNumber');
 const { createZReport } = require('./zReport');
 const { consumeApproval } = require('./approval');
@@ -16,7 +16,7 @@ const shiftInclude = {
   cashMovements: { orderBy: { createdAt: 'asc' } },
 };
 
-async function getOpenShiftForUser(userId, branchId = DEFAULT_BRANCH) {
+async function getOpenShiftForUser(userId, branchId = defaultBranchCode()) {
   return prisma.shift.findFirst({
     where: { userId, branchId, status: 'OPEN' },
     include: shiftInclude,
@@ -51,7 +51,7 @@ async function getActiveShiftForTill(tillId) {
  * keep matching the original opener forever, even after they've handed off
  * — exactly the bug this scoping avoids.
  */
-async function getCurrentOperatingShiftForUser(userId, branchId = DEFAULT_BRANCH) {
+async function getCurrentOperatingShiftForUser(userId, branchId = defaultBranchCode()) {
   const legacy = await prisma.shift.findFirst({
     where: { userId, branchId, status: 'OPEN', tillId: null },
     include: shiftInclude,
@@ -71,7 +71,7 @@ async function getCurrentOperatingShiftForUser(userId, branchId = DEFAULT_BRANCH
  * separate from getOpenShiftForUser (OPEN-only), which other callers rely on
  * meaning "ready to operate," not merely "exists."
  */
-async function getActiveShiftForUser(userId, branchId = DEFAULT_BRANCH) {
+async function getActiveShiftForUser(userId, branchId = defaultBranchCode()) {
   return prisma.shift.findFirst({
     where: { userId, branchId, status: { in: ['OPEN', 'INITIALIZING'] } },
     include: shiftInclude,
@@ -84,7 +84,7 @@ async function getActiveShiftForUser(userId, branchId = DEFAULT_BRANCH) {
  * shift" to, since they never open one themselves. Most-recently-opened
  * wins if more than one is somehow OPEN for the branch at once.
  */
-async function getOpenShiftForBranch(branchId = DEFAULT_BRANCH) {
+async function getOpenShiftForBranch(branchId = defaultBranchCode()) {
   return prisma.shift.findFirst({
     where: { branchId, status: 'OPEN' },
     orderBy: { openedAt: 'desc' },
@@ -109,7 +109,7 @@ async function getActiveTills() {
   });
 }
 
-async function openShift({ userId, branchId = DEFAULT_BRANCH, openingFloat = 0, notes }) {
+async function openShift({ userId, branchId = defaultBranchCode(), openingFloat = 0, notes }) {
   if (!userId) {
     const err = new Error('userId is required');
     err.status = 400;
@@ -174,7 +174,7 @@ async function openShift({ userId, branchId = DEFAULT_BRANCH, openingFloat = 0, 
  * If not, the collision was on shiftNumber — retry with a freshly allocated
  * one (bounded, so a persistent unrelated failure doesn't loop forever).
  */
-async function ensureShiftForLogin(userId, branchId = DEFAULT_BRANCH, attempt = 1) {
+async function ensureShiftForLogin(userId, branchId = defaultBranchCode(), attempt = 1) {
   if (!userId) {
     const err = new Error('userId is required');
     err.status = 400;

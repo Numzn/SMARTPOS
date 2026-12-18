@@ -1,4 +1,5 @@
 const express = require('express');
+const { defaultBranchCode } = require('../../lib/branchCode');
 const router = express.Router();
 const prisma = require('../../lib/prisma');
 const { authenticateToken, requirePermission } = require('../../middleware/auth');
@@ -40,7 +41,7 @@ router.post('/adjust', authenticateToken, requirePermission('inventory:write'), 
       reason,
       unitCost,
       occurrenceDate,
-      branchId = 'main',
+      branchId = defaultBranchCode(),
     } = req.body;
     const userId = req.user.userId;
 
@@ -220,7 +221,7 @@ router.get('/history', authenticateToken, requirePermission('inventory:read'), a
   try {
     const { 
       productId, 
-      branchId = 'main', 
+      branchId = defaultBranchCode(), 
       from, 
       to, 
       page = 1, 
@@ -292,7 +293,7 @@ router.get('/history', authenticateToken, requirePermission('inventory:read'), a
 // Bulk stock adjustment
 router.post('/bulk-adjust', authenticateToken, requirePermission('inventory:write'), async (req, res) => {
   try {
-    const { adjustments, branchId = 'main' } = req.body;
+    const { adjustments, branchId = defaultBranchCode() } = req.body;
     const userId = req.user.userId;
 
     if (!Array.isArray(adjustments) || adjustments.length === 0) {

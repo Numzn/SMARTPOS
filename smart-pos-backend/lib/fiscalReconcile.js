@@ -12,7 +12,7 @@ const {
   releaseStockReservationForSale,
   finalizeSaleFiscally,
 } = require('./saleFiscal');
-const { DEFAULT_BRANCH } = require('./inventoryStock');
+const { defaultBranchCode } = require('./inventoryStock');
 const { refundInclude, completeRefundAfterFiscalSuccess } = require('./saleRefund');
 
 const DEFAULT_WINDOW_MINUTES = 10;
@@ -41,7 +41,7 @@ async function lookupZraForSale(sale) {
   return null;
 }
 
-async function reconcileStuckSale(sale, { branchId = DEFAULT_BRANCH } = {}) {
+async function reconcileStuckSale(sale, { branchId = defaultBranchCode() } = {}) {
   if (sale.rcptNo) {
     await completeSaleAfterFiscalSuccess(
       sale.id,
@@ -88,7 +88,7 @@ async function reconcileStuckSale(sale, { branchId = DEFAULT_BRANCH } = {}) {
   return { saleId: sale.id, action: 'marked_failed_released_reservation' };
 }
 
-async function reconcileStuckRefund(refund, { branchId = DEFAULT_BRANCH } = {}) {
+async function reconcileStuckRefund(refund, { branchId = defaultBranchCode() } = {}) {
   if (refund.rcptNo) {
     await completeRefundAfterFiscalSuccess(
       refund.id,
@@ -155,7 +155,7 @@ async function reconcileStuckRefund(refund, { branchId = DEFAULT_BRANCH } = {}) 
  * overlapping reconcile pass or a concurrent manual retry can't both call
  * finalizeSaleFiscally on the same sale and double-submit it to VSDC.
  */
-async function reconcileStuckPendingSale(sale, { branchId = DEFAULT_BRANCH } = {}) {
+async function reconcileStuckPendingSale(sale, { branchId = defaultBranchCode() } = {}) {
   const claim = await prisma.sale.updateMany({
     where: { id: sale.id, status: 'PENDING' },
     data: { fiscalError: null },
@@ -179,7 +179,7 @@ async function reconcileStuckPendingSale(sale, { branchId = DEFAULT_BRANCH } = {
 async function reconcileStuckFiscalRecords(options = {}) {
   const windowMinutes = options.windowMinutes ?? DEFAULT_WINDOW_MINUTES;
   const batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE;
-  const branchId = options.branchId ?? DEFAULT_BRANCH;
+  const branchId = options.branchId ?? defaultBranchCode();
   const cutoff = reconciliationCutoff(windowMinutes);
 
   // Finding stuck records looks across every merchant, on purpose and read-only.

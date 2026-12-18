@@ -1,4 +1,5 @@
 const express = require('express');
+const { defaultBranchCode } = require('../../lib/branchCode');
 const router = express.Router();
 const prisma = require('../../lib/prisma');
 const { authenticateToken, requirePermission } = require('../../middleware/auth');
@@ -6,7 +7,7 @@ const { authenticateToken, requirePermission } = require('../../middleware/auth'
 // Stock report
 router.get('/stock-report', authenticateToken, requirePermission('inventory:read'), async (req, res) => {
   try {
-    const { branchId = 'main', categoryId, lowStock = false } = req.query;
+    const { branchId = defaultBranchCode(), categoryId, lowStock = false } = req.query;
 
     const where = {
       branchId,
@@ -71,7 +72,7 @@ router.get('/stock-report', authenticateToken, requirePermission('inventory:read
 router.get('/movement-report', authenticateToken, requirePermission('inventory:read'), async (req, res) => {
   try {
     const { 
-      branchId = 'main', 
+      branchId = defaultBranchCode(), 
       productId, 
       from, 
       to, 
@@ -153,7 +154,7 @@ router.get('/movement-report', authenticateToken, requirePermission('inventory:r
 // Value report
 router.get('/value-report', authenticateToken, requirePermission('inventory:read'), async (req, res) => {
   try {
-    const { branchId = 'main' } = req.query;
+    const { branchId = defaultBranchCode() } = req.query;
 
     const inventory = await prisma.inventory.findMany({
       where: { branchId },

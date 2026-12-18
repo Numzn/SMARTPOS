@@ -4,7 +4,7 @@
  */
 
 const prisma = require('./prisma');
-const { restoreStockForRefund, DEFAULT_BRANCH } = require('./inventoryStock');
+const { restoreStockForRefund, defaultBranchCode } = require('./inventoryStock');
 const zraInvoiceService = require('../services/zraInvoice');
 const vsdcService = require('../services/vsdcService');
 
@@ -115,7 +115,8 @@ function prorateSaleDiscount(originalSale, refundSubtotal) {
 }
 
 async function createPendingRefund(originalSaleId, body) {
-  const { userId, reasonCode = '01', reason, items: bodyItems, branchId = DEFAULT_BRANCH } = body;
+  await require('./zraDevice').assertConfigured(require('./tenantContext').currentTenantId());
+  const { userId, reasonCode = '01', reason, items: bodyItems, branchId = defaultBranchCode() } = body;
 
   if (!userId) {
     const err = new Error('userId is required');
@@ -217,7 +218,7 @@ async function createPendingRefund(originalSaleId, body) {
  * fiscally-signed credit note) and the stock restore it implies run in one
  * transaction — see the equivalent note on saleFiscal.completeSaleAfterFiscalSuccess.
  */
-async function completeRefundAfterFiscalSuccess(refundId, zra, fiscalPayload = {}, branchId = DEFAULT_BRANCH) {
+async function completeRefundAfterFiscalSuccess(refundId, zra, fiscalPayload = {}, branchId = defaultBranchCode()) {
   const refund = await prisma.$transaction(async (tx) => {
     const updated = await tx.refund.update({
       where: { id: refundId },
@@ -298,7 +299,7 @@ async function markSaleRefundedIfFully(originalSaleId) {
   }
 }
 
-async function finalizeRefundFiscally(refundId, { branchId = DEFAULT_BRANCH } = {}) {
+async function finalizeRefundFiscally(refundId, { branchId = defaultBranchCode() } = {}) {
   const ready = await vsdcService.isDeviceReady();
   if (!ready) {
     const init = await vsdcService.ensureDeviceInitialized();
@@ -383,7 +384,7 @@ async function finalizeRefundFiscally(refundId, { branchId = DEFAULT_BRANCH } = 
 }
 
 async function refundSale(originalSaleId, body) {
-  const branchId = body.branchId || DEFAULT_BRANCH;
+  const branchId = body.branchId || defaultBranchCode();
   const pending = await createPendingRefund(originalSaleId, body);
   return finalizeRefundFiscally(pending.id, { branchId });
 }

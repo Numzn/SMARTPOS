@@ -16,6 +16,7 @@
  */
 
 const prisma = require('./prisma');
+const { defaultBranchCode } = require('../lib/branchCode');
 const { toRecords, csvCell } = require('./csv');
 const { applyStockAdjustment } = require('./inventoryAdjust');
 
@@ -35,7 +36,7 @@ const num = (value) => {
  * Validate and resolve every row, reporting the delta each would produce.
  * Writes nothing.
  */
-async function planInventoryImport(csvText, { branchId = 'main' } = {}) {
+async function planInventoryImport(csvText, { branchId = defaultBranchCode() } = {}) {
   const records = toRecords(csvText, REQUIRED_HEADERS);
 
   const skus = records.map((r) => r.sku).filter(Boolean);
@@ -131,7 +132,7 @@ async function planInventoryImport(csvText, { branchId = 'main' } = {}) {
  * rows whose count already matches — writing a zero-quantity adjustment would
  * put noise in the audit trail for no reason.
  */
-async function applyInventoryImport(csvText, { branchId = 'main', userId, reason } = {}) {
+async function applyInventoryImport(csvText, { branchId = defaultBranchCode(), userId, reason } = {}) {
   if (!userId) {
     const err = new Error('userId is required');
     err.status = 400;
@@ -192,7 +193,7 @@ async function applyInventoryImport(csvText, { branchId = 'main', userId, reason
  * the stock-take sheet, so someone can print or open it, write the counted
  * figures in, and feed the same file back.
  */
-async function exportInventoryCsv({ branchId = 'main' } = {}) {
+async function exportInventoryCsv({ branchId = defaultBranchCode() } = {}) {
   const inventory = await prisma.inventory.findMany({
     where: { branchId },
     include: { product: { select: { sku: true, name: true } } },

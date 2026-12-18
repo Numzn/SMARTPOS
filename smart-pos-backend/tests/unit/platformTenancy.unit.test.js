@@ -28,28 +28,33 @@ describe('evaluateTenantAccess (central isolation gate)', () => {
   it('refuses a suspended tenant even for its legacy owner', () => {
     expect(evaluateTenantAccess([m({ status: 'SUSPENDED' })])).toMatchObject({ ok: false, code: 'TENANT_SUSPENDED' });
   });
-  it('fails closed for any tenant that does not own the un-keyed business data', () => {
-    expect(evaluateTenantAccess([m({ isLegacyDataOwner: false })])).toMatchObject({
-      ok: false,
-      code: 'WORKSPACE_NOT_AVAILABLE',
-    });
+  it('serves any active business, not only the original one', () => {
+    expect(evaluateTenantAccess([m({ isLegacyDataOwner: false })])).toMatchObject({ ok: true, tenantId: 't1' });
   });
   it('an explicitly requested tenant must be one the user belongs to', () => {
     expect(evaluateTenantAccess([m({})], 'other')).toMatchObject({ ok: false, code: 'TENANT_FORBIDDEN' });
     expect(evaluateTenantAccess([], 'other')).toMatchObject({ ok: false, code: 'TENANT_REQUIRED' });
     expect(evaluateTenantAccess([m({})], 't1').ok).toBe(true);
   });
-  it('with several memberships and no request, prefers the usable tenant', () => {
+  it('with several memberships and no request, takes the earliest active one', () => {
     const r = evaluateTenantAccess([
       m({ id: 'new', isLegacyDataOwner: false }, { createdAt: new Date('2025-01-01') }),
       m({ id: 'legacy' }),
     ]);
     expect(r.ok).toBe(true);
-    expect(r.tenantId).toBe('legacy');
+    expect(r.tenantId).toBe('new');
   });
-  it('a request for the non-legacy tenant is still refused even if another membership is usable', () => {
-    const r = evaluateTenantAccess([m({ id: 'new', isLegacyDataOwner: false }), m({ id: 'legacy' })], 'new');
-    expect(r).toMatchObject({ ok: false, code: 'WORKSPACE_NOT_AVAILABLE' });
+  it('skips a suspended business when another membership is active', () => {
+    const r = evaluateTenantAccess([
+      m({ id: 'old', status: 'SUSPENDED' }, { createdAt: new Date('2025-01-01') }),
+      m({ id: 'live' }),
+    ]);
+    expect(r).toMatchObject({ ok: true, tenantId: 'live' });
+  });
+  it('a request for a business the person belongs to is served; for one they do not, refused', () => {
+    const memberships = [m({ id: 'new', isLegacyDataOwner: false }), m({ id: 'legacy' })];
+    expect(evaluateTenantAccess(memberships, 'new')).toMatchObject({ ok: true, tenantId: 'new' });
+    expect(evaluateTenantAccess(memberships, 'stranger')).toMatchObject({ ok: false, code: 'TENANT_FORBIDDEN' });
   });
 });
 

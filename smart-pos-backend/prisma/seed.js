@@ -77,6 +77,7 @@ async function main() {
   // Create categories
   const beveragesCategory = await prisma.category.create({
     data: {
+      tenantId: 'tenant_legacy_default',
       name: 'Beverages',
       description: 'Soft drinks, juices, and other beverages'
     }
@@ -84,6 +85,7 @@ async function main() {
 
   const snacksCategory = await prisma.category.create({
     data: {
+      tenantId: 'tenant_legacy_default',
       name: 'Snacks',
       description: 'Chips, crackers, and other snacks'
     }
@@ -91,6 +93,7 @@ async function main() {
 
   const dairyCategory = await prisma.category.create({
     data: {
+      tenantId: 'tenant_legacy_default',
       name: 'Dairy',
       description: 'Milk, cheese, and dairy products'
     }
@@ -102,6 +105,7 @@ async function main() {
   const products = await Promise.all([
     prisma.product.create({
       data: {
+        tenantId: 'tenant_legacy_default',
         name: 'Coca Cola 500ml',
         description: 'Refreshing cola drink',
         price: 2.50,
@@ -117,6 +121,7 @@ async function main() {
     }),
     prisma.product.create({
       data: {
+        tenantId: 'tenant_legacy_default',
         name: 'Lays Chips Original',
         description: 'Classic potato chips',
         price: 3.00,
@@ -132,6 +137,7 @@ async function main() {
     }),
     prisma.product.create({
       data: {
+        tenantId: 'tenant_legacy_default',
         name: 'Fresh Milk 1L',
         description: 'Fresh whole milk',
         price: 4.50,

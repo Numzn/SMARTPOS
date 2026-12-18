@@ -10,7 +10,7 @@
  * — callers open their own transaction and pass it through.
  */
 
-const { DEFAULT_BRANCH } = require('./inventoryStock');
+const { defaultBranchCode } = require('./inventoryStock');
 
 async function receiveStock(
   tx,
@@ -18,7 +18,7 @@ async function receiveStock(
     productId,
     quantity,
     unitCost,
-    branchId = DEFAULT_BRANCH,
+    branchId = defaultBranchCode(),
     supplierInfo,
     supplierId = null,
     batchNumber,

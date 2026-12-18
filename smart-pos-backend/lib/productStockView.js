@@ -2,9 +2,10 @@
  * Resolve display stock from inventory.currentStock (single source of truth for UIs).
  */
 
-const DEFAULT_BRANCH = 'main';
 
-function resolveProductStock(product, branchId = DEFAULT_BRANCH) {
+const { defaultBranchCode } = require('./branchCode');
+
+function resolveProductStock(product, branchId = defaultBranchCode()) {
   const inventoryRow = (product.inventory || []).find((inv) => inv.branchId === branchId);
   const currentStock = inventoryRow?.currentStock ?? 0;
   const reservedStock = inventoryRow?.reservedStock ?? 0;
@@ -41,6 +42,6 @@ function resolveProductStock(product, branchId = DEFAULT_BRANCH) {
 }
 
 module.exports = {
-  DEFAULT_BRANCH,
+  defaultBranchCode,
   resolveProductStock,
 };

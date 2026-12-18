@@ -14,7 +14,7 @@
  * routes/*.js do the logging after the fact.
  */
 const prisma = require('./prisma');
-const { DEFAULT_BRANCH } = require('./inventoryStock');
+const { defaultBranchCode } = require('./inventoryStock');
 const { consumeApproval } = require('./approval');
 
 function ownershipError() {
@@ -36,7 +36,7 @@ async function loadOwnedSession(db, sessionId, userId) {
   return session;
 }
 
-async function openSession(userId, branchId = DEFAULT_BRANCH) {
+async function openSession(userId, branchId = defaultBranchCode()) {
   return prisma.cashierCartSession.create({
     data: { userId, branchId, status: 'OPEN' },
   });

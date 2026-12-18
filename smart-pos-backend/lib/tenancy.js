@@ -6,10 +6,11 @@
  * (middleware/auth.js) has no hidden inputs.
  *
  * A request is served only when the user has an ACTIVE membership in an
- * ACTIVE tenant. Because the business tables are not yet tenant-keyed, the
- * tenant must additionally be the legacy data owner; any other tenant is
- * refused with WORKSPACE_NOT_AVAILABLE rather than being shown someone
- * else's records. This is deliberately fail-closed.
+ * ACTIVE tenant. Every business table is tenant-keyed and every query is
+ * filtered to the signed-in business (lib/tenantScope.js, plus database guards),
+ * so any active business may trade. A suspended business is refused.
+ *
+ * WORKSPACE_NOT_AVAILABLE is kept for older clients; nothing returns it now.
  */
 
 const CODES = Object.freeze({
@@ -50,7 +51,7 @@ function evaluateTenantAccess(memberships, requestedTenantId) {
   }
   if (active.length === 0) return fail('TENANT_REQUIRED');
 
-  const usable = (m) => m.tenant.status === 'ACTIVE' && m.tenant.isLegacyDataOwner;
+  const usable = (m) => m.tenant.status === 'ACTIVE';
   const ordered = [...active].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
   const chosen =
     ordered.find(usable) || ordered.find((m) => m.tenant.status === 'ACTIVE') || ordered[0];
@@ -58,7 +59,6 @@ function evaluateTenantAccess(memberships, requestedTenantId) {
 
   function judge(m) {
     if (m.tenant.status !== 'ACTIVE') return fail('TENANT_SUSPENDED');
-    if (!m.tenant.isLegacyDataOwner) return fail('WORKSPACE_NOT_AVAILABLE');
     return { ok: true, membership: m, tenant: m.tenant, tenantId: m.tenant.id, tenantRole: m.role, staffRole: m.staffRole || null };
   }
 }

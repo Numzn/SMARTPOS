@@ -86,8 +86,8 @@ model Category {
   // Relations
   products Product[]
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
@@ -167,8 +167,8 @@ model Product {
   cashierCartLines        CashierCartLine[]
   fuelTransactions        FuelTransaction[]
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
@@ -197,8 +197,8 @@ model ProductComposition {
   parentProduct    Product @relation("CompositionParent", fields: [parentProductId], references: [id])
   componentProduct Product @relation("CompositionComponent", fields: [componentProductId], references: [id])
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@unique([parentProductId, componentProductId])
@@ -271,8 +271,8 @@ model Sale {
   // catch a sale and a refund colliding, since they share one counter across
   // two tables (see fiscalInvoiceNumber.js).
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   @@index([shiftId])
   @@index([registerId])
@@ -321,8 +321,8 @@ model Refund {
   refundItems  RefundItem[]
   shift        Shift?       @relation(fields: [shiftId], references: [id])
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([originalSaleId])
@@ -357,8 +357,8 @@ model RefundItem {
   refund  Refund  @relation(fields: [refundId], references: [id], onDelete: Cascade)
   product Product @relation(fields: [productId], references: [id])
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
@@ -397,8 +397,8 @@ model DebitNote {
   sale  Sale            @relation(fields: [originalSaleId], references: [id], onDelete: Cascade)
   user  User            @relation(fields: [userId], references: [id])
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
@@ -427,8 +427,8 @@ model DebitNoteItem {
   debitNote DebitNote @relation(fields: [debitNoteId], references: [id], onDelete: Cascade)
   product   Product   @relation(fields: [productId], references: [id])
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
@@ -471,8 +471,8 @@ model SaleItem {
   sale    Sale    @relation(fields: [saleId], references: [id])
   product Product @relation(fields: [productId], references: [id])
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
@@ -498,8 +498,8 @@ model CashierCartSession {
   lines      CashierCartLine[]
   scanEvents CashierScanEvent[]
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
@@ -530,8 +530,8 @@ model CashierScanEvent {
 
   session CashierCartSession @relation(fields: [sessionId], references: [id])
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@unique([sessionId, clientScanId])
@@ -556,8 +556,8 @@ model CashierCartLine {
   session CashierCartSession @relation(fields: [sessionId], references: [id])
   product Product            @relation(fields: [productId], references: [id])
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@unique([sessionId, productId])
@@ -678,8 +678,8 @@ model SupervisorApproval {
 
   approver User @relation(fields: [approverUserId], references: [id])
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
@@ -723,8 +723,8 @@ model Invoice {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
@@ -749,8 +749,8 @@ model StockAdjustment {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
@@ -794,8 +794,8 @@ model Inventory {
 
   // Ensure one inventory record per product per branch
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   @@unique([productId, branchId])
   @@index([tenantId])
@@ -843,8 +843,8 @@ model InventoryBatch {
   grnItems            GoodsReceivedNoteItem[]
   supplierReturnItems SupplierReturnItem[]
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([supplierId])
@@ -898,8 +898,8 @@ model StockMovement {
   user    User?           @relation(fields: [userId], references: [id])
   batch   InventoryBatch? @relation(fields: [batchId], references: [id])
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
@@ -921,8 +921,8 @@ model StockRetrievalCursor {
   lastImportedCount Int       @default(0)
   updatedAt         DateTime  @updatedAt
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
@@ -943,8 +943,8 @@ model ItemRetrievalCursor {
   lastImportedCount Int       @default(0)
   updatedAt         DateTime  @updatedAt
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
@@ -965,8 +965,8 @@ model PurchaseRetrievalCursor {
   lastImportedCount Int       @default(0)
   updatedAt         DateTime  @updatedAt
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
@@ -1008,8 +1008,8 @@ model RetrievedPurchase {
   itemList    Json
   retrievedAt DateTime @default(now())
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([branchId])
@@ -1031,8 +1031,8 @@ model ImportRetrievalCursor {
   lastImportedCount Int       @default(0)
   updatedAt         DateTime  @updatedAt
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
@@ -1098,8 +1098,8 @@ model RetrievedImportItem {
 
   decidedProduct Product? @relation(fields: [decidedProductId], references: [id])
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([branchId])
@@ -1156,8 +1156,8 @@ model Branch {
   settlementBatches  SettlementBatch[]
   b2cSummaryPools    B2CSummaryPool[]
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
@@ -1183,8 +1183,8 @@ model Register {
   tills  Till[]
   sales  Sale[]
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([branchId])
@@ -1217,8 +1217,8 @@ model Till {
   devices    TillDevice[]
   enrolments DeviceEnrolment[]
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([registerId])
@@ -1294,8 +1294,8 @@ model Shift {
   settlementBatches    SettlementBatch[]
   b2cSummaryPools      B2CSummaryPool[]
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([branchId, status])
@@ -1326,8 +1326,8 @@ model ShiftCashier {
   shift Shift @relation(fields: [shiftId], references: [id], onDelete: Cascade)
   user  User  @relation(fields: [userId], references: [id])
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([shiftId])
@@ -1360,8 +1360,8 @@ model ShiftCashMovement {
   user    User  @relation(fields: [userId], references: [id])
   witness User? @relation("SafeDropWitness", fields: [witnessUserId], references: [id])
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([shiftId])
@@ -1421,8 +1421,8 @@ model ZReport {
   declaration  CashierDeclaration?
   adjustments  ShiftAdjustment[]
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
@@ -1462,8 +1462,8 @@ model CashierDeclaration {
   shift      Shift    @relation(fields: [shiftId], references: [id])
   declaredBy User     @relation(fields: [declaredByUserId], references: [id])
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([shiftId])
@@ -1487,8 +1487,8 @@ model ShiftAdjustment {
   zReport    ZReport @relation(fields: [zReportId], references: [id])
   adjustedBy User    @relation(fields: [adjustedByUserId], references: [id])
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
@@ -1587,8 +1587,8 @@ model Pump {
   branch           Branch            @relation(fields: [branchId], references: [code])
   fuelTransactions FuelTransaction[]
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([branchId, status])
@@ -1618,8 +1618,8 @@ model Attendant {
   fuelTransactions     FuelTransaction[]
   attendantSettlements AttendantSettlement[]
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([branchId, status])
@@ -1663,8 +1663,8 @@ model FiscalRecord {
   fuelTransactions FuelTransaction[]
   b2cSummaryPool   B2CSummaryPool?
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([branchId])
@@ -1696,8 +1696,8 @@ model B2CSummaryPool {
   fiscalRecord FiscalRecord?     @relation(fields: [fiscalRecordId], references: [id])
   transactions FuelTransaction[]
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([branchId, status])
@@ -1753,8 +1753,8 @@ model FuelTransaction {
   summaryPool  B2CSummaryPool?      @relation(fields: [summaryPoolId], references: [id])
   settlement   AttendantSettlement? @relation(fields: [settlementId], references: [id])
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([branchId, transactionTime])
@@ -1799,8 +1799,8 @@ model AttendantSettlement {
   settledBy        User?             @relation(fields: [settledByUserId], references: [id])
   fuelTransactions FuelTransaction[]
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([batchId])
@@ -1830,8 +1830,8 @@ model SettlementBatch {
   confirmedBy          User?                 @relation("SettlementBatchConfirmer", fields: [confirmedByUserId], references: [id])
   attendantSettlements AttendantSettlement[]
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([branchId, status])
@@ -1856,8 +1856,8 @@ model VsdcDevice {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
@@ -1897,8 +1897,8 @@ model BusinessProfile {
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
@@ -1915,8 +1915,8 @@ model ReceiptSnapshot {
   createdAt    DateTime          @default(now())
   updatedAt    DateTime          @updatedAt
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@unique([sourceType, sourceId])
@@ -1993,8 +1993,8 @@ model PrinterProfile {
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
@@ -2056,8 +2056,8 @@ model RolePermission {
   updatedAt  DateTime @updatedAt
   updatedBy  String?
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
@@ -2222,8 +2222,8 @@ model Customer {
   sales            Sale[]
   fuelTransactions FuelTransaction[]
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([phone])
@@ -2255,8 +2255,8 @@ model Supplier {
   supplierReturns    SupplierReturn[]
   inventoryBatches   InventoryBatch[]
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([name])
@@ -2289,8 +2289,8 @@ model PurchaseOrder {
   items              PurchaseOrderItem[]
   goodsReceivedNotes GoodsReceivedNote[]
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([supplierId])
@@ -2313,8 +2313,8 @@ model PurchaseOrderItem {
   product       Product                 @relation(fields: [productId], references: [id])
   grnLines      GoodsReceivedNoteItem[]
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([purchaseOrderId])
@@ -2351,8 +2351,8 @@ model GoodsReceivedNote {
   branch        Branch                  @relation(fields: [branchId], references: [code])
   items         GoodsReceivedNoteItem[]
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([purchaseOrderId])
@@ -2378,8 +2378,8 @@ model GoodsReceivedNoteItem {
   product           Product            @relation(fields: [productId], references: [id])
   batch             InventoryBatch?    @relation(fields: [batchId], references: [id])
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([goodsReceivedNoteId])
@@ -2409,8 +2409,8 @@ model SupplierReturn {
   branch   Branch               @relation(fields: [branchId], references: [code])
   items    SupplierReturnItem[]
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([supplierId])
@@ -2433,8 +2433,8 @@ model SupplierReturnItem {
   product        Product         @relation(fields: [productId], references: [id])
   batch          InventoryBatch? @relation(fields: [batchId], references: [id])
 
-  // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
-  tenantId String @default("tenant_legacy_default")
+  // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
+  tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([supplierReturnId])

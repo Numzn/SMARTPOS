@@ -28,6 +28,7 @@
  * same reason those two are — see their own file headers.
  */
 const prisma = require('../prisma');
+const { defaultBranchCode } = require('../../lib/branchCode');
 const transport = require('./transport');
 const endpointAdapter = require('./endpointAdapter');
 
@@ -83,7 +84,7 @@ async function getOrCreateCursor(branchId) {
  * retry after failure is safe because already-persisted rows are deduped
  * by the composite unique key, not reprocessed.
  */
-async function retrieveAndSync({ branchId = 'main' } = {}) {
+async function retrieveAndSync({ branchId = defaultBranchCode() } = {}) {
   const cursor = await getOrCreateCursor(branchId);
   const requestedLastReqDt = cursor.lastReqDt;
 

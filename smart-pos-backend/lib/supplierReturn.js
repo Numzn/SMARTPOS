@@ -6,7 +6,7 @@
  */
 
 const prisma = require('./prisma');
-const { DEFAULT_BRANCH, lockInventoryRow, availableUnits, deductBatchesFifo } = require('./inventoryStock');
+const { defaultBranchCode, lockInventoryRow, availableUnits, deductBatchesFifo } = require('./inventoryStock');
 const { nextSequentialNumber } = require('./sequentialNumber');
 
 function validateItems(items) {
@@ -30,7 +30,7 @@ function validateItems(items) {
   }
 }
 
-async function createSupplierReturn({ supplierId, branchId = DEFAULT_BRANCH, items, reason, userId }) {
+async function createSupplierReturn({ supplierId, branchId = defaultBranchCode(), items, reason, userId }) {
   if (!supplierId) {
     const err = new Error('supplierId is required');
     err.status = 400;

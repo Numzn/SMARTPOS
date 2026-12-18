@@ -21,6 +21,7 @@ const platformAudit = require('./platformAudit');
 const { ACTIONS } = platformAudit;
 const { hashToken, isWellFormedToken } = require('../lib/platformTokens');
 const { createInvitation } = require('../lib/invitations');
+const { provisionWorkspace } = require('../lib/provisionWorkspace');
 const emailOutbox = require('./emailOutbox');
 const registrationAlerts = require('./registrationAlerts');
 const { checkPassword } = require('../lib/passwordPolicy');
@@ -194,6 +195,8 @@ async function approveInTx(tx, registrationId, actor, req, { emailInvite = false
       createdById: actor.id,
     },
   });
+  // Its branch, first till, receipt profile and permission matrix, so it is ready to trade on first sign-in.
+  const workspace = await provisionWorkspace(tx, tenant);
   // Email on: the invitation (and its token) is created when the email is sent.
   // Email off, or a manual customer: the link is created now for manual delivery.
   const queueEmail = emailInvite && emailOutbox.isEnabled();
@@ -215,7 +218,7 @@ async function approveInTx(tx, registrationId, actor, req, { emailInvite = false
     targetType: 'TENANT',
     targetId: tenant.id,
     tenantId: tenant.id,
-    metadata: { slug, firstBranchCreated: false },
+    metadata: { slug, firstBranchCreated: true, branchCode: workspace.branchCode, permissionRows: workspace.permissionRows },
     req,
   });
   if (issued) {

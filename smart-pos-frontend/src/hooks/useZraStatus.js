@@ -24,6 +24,11 @@ export function useZraStatus({ enabled }) {
         }
       } catch (err) {
         if (cancelled) return;
+        // A business that has not set up its own ZRA tax device is not "offline": say what is missing.
+        if (err?.data?.code === 'ZRA_NOT_CONFIGURED') {
+          setZraStatus('not set up');
+          return;
+        }
         // Distinguish "we aren't allowed to look" from "the fiscal service is
         // down" — reporting a 401/403 as offline would tell the whole app ZRA
         // had failed when it was healthy.

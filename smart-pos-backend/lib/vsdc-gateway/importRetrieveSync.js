@@ -21,6 +21,7 @@
  * the same reason those are.
  */
 const prisma = require('../prisma');
+const { defaultBranchCode } = require('../../lib/branchCode');
 const transport = require('./transport');
 const endpointAdapter = require('./endpointAdapter');
 
@@ -76,7 +77,7 @@ async function getOrCreateCursor(branchId) {
  * persisted — a retry after failure is safe because already-persisted
  * rows are deduped by (taskCd, itemSeq), not reprocessed.
  */
-async function retrieveAndSync({ branchId = 'main' } = {}) {
+async function retrieveAndSync({ branchId = defaultBranchCode() } = {}) {
   const cursor = await getOrCreateCursor(branchId);
   const requestedLastReqDt = cursor.lastReqDt;
 

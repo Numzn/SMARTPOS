@@ -5,7 +5,7 @@
  */
 
 const prisma = require('./prisma');
-const { DEFAULT_BRANCH } = require('./inventoryStock');
+const { defaultBranchCode } = require('./inventoryStock');
 const { receiveStock } = require('./receiving');
 const { nextSequentialNumber } = require('./sequentialNumber');
 
@@ -65,7 +65,7 @@ function validateReceiveItems(items) {
   }
 }
 
-async function createDraftPurchaseOrder({ supplierId, branchId = DEFAULT_BRANCH, items, expectedDate, notes, userId }) {
+async function createDraftPurchaseOrder({ supplierId, branchId = defaultBranchCode(), items, expectedDate, notes, userId }) {
   if (!supplierId) {
     const err = new Error('supplierId is required');
     err.status = 400;
@@ -224,7 +224,7 @@ async function recomputePoStatus(tx, purchaseOrderId) {
  * lines received in this delivery. Supports partial receipt: call this again
  * for a later delivery against the same PO, quantityReceived accumulates.
  */
-async function receiveAgainstPurchaseOrder(poId, { items, branchId = DEFAULT_BRANCH, userId, notes, receivedDate }) {
+async function receiveAgainstPurchaseOrder(poId, { items, branchId = defaultBranchCode(), userId, notes, receivedDate }) {
   if (!userId) {
     const err = new Error('userId is required');
     err.status = 400;

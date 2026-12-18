@@ -24,6 +24,7 @@
  */
 const { Prisma } = require('@prisma/client');
 const context = require('./tenantContext');
+const { defaultBranchCode, isOriginal } = require('./branchCode');
 
 // Platform tables carry a tenantId that names the customer they are ABOUT. The
 // platform code reads them across customers on purpose.
@@ -148,6 +149,18 @@ function scopeCreate(modelName, data, tenantId) {
       );
       if (checked) out.tenant = { connect: { id: tenantId } };
       else out.tenantId = tenantId;
+    }
+  }
+
+  // A row that names no branch falls to the schema's default branch ("main"), which belongs to the
+  // original business. Another business's rows go to its own default branch instead.
+  if (scoped.has(modelName) && !isOriginal(tenantId)) {
+    const branchField = model.fields.find((f) => f.name === 'branchId' && f.kind === 'scalar' && f.default === 'main');
+    if (branchField && out.branchId === undefined && out.branch === undefined) {
+      // A foreign key written as a relation (checked input) must be a connect; a plain column is just set.
+      const isRelation = model.fields.some((f) => f.name === 'branch' && f.kind === 'object');
+      if (out.tenant !== undefined && isRelation) out.branch = { connect: { code: defaultBranchCode(tenantId) } };
+      else out.branchId = defaultBranchCode(tenantId);
     }
   }
 

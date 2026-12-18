@@ -3,6 +3,7 @@
 /**
  * A business's own ZRA tax device (VSDC) settings.
  *
+ *   GET  /api/zra/device/ready  whether this business can sell yet (any signed-in person; no settings shown)
  *   GET  /api/zra/device        what is saved (never the password) and the device's state
  *   PUT  /api/zra/device        save the settings (zra:admin: Admins and Owners)
  *   POST /api/zra/device/test   reach the device and sign in, and record the result
@@ -32,6 +33,21 @@ function fail(res, err, fallback) {
 /** The router, built with the given sign-in checks (tests supply their own; the server uses the real ones). */
 function buildRouter({ authenticateToken, requirePermission } = realAuth) {
   const router = express.Router();
+
+  // The till asks this before checkout so it can say "ask your administrator to set up the ZRA device"
+  // instead of letting someone build a basket that cannot be sold.
+  router.get('/ready', authenticateToken, async (req, res) => {
+    try {
+      await zraDevice.assertConfigured(req.user.tenantId);
+      res.json({ ready: true });
+    } catch (err) {
+      if (err instanceof zraDevice.ZraNotConfiguredError) {
+        const perms = req.user.permissions || [];
+        return res.json({ ready: false, code: err.code, message: err.message, canConfigure: perms.includes('zra:admin') });
+      }
+      fail(res, err, 'Failed to check the ZRA device');
+    }
+  });
 
   router.get('/', authenticateToken, requirePermission('zra:admin'), async (req, res) => {
     try {

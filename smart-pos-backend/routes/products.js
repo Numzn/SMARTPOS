@@ -3,7 +3,7 @@ const router = express.Router();
 const prisma = require('../lib/prisma');
 const { authenticateToken, requirePermission } = require('../middleware/auth');
 const auditService = require('../services/auditService');
-const { resolveProductStock, DEFAULT_BRANCH } = require('../lib/productStockView');
+const { resolveProductStock, defaultBranchCode } = require('../lib/productStockView');
 const { planProductImport, applyProductImport, exportProductsCsv } = require('../lib/productImport');
 const {
   registerProductWithVsdc,
@@ -81,7 +81,7 @@ async function registerAfterSave(productId) {
  */
 router.get('/', authenticateToken, async (req, res) => {
   try {
-    const branchId = req.query.branchId || DEFAULT_BRANCH;
+    const branchId = req.query.branchId || defaultBranchCode();
 
     const where = { };
     if (req.query.q) {
@@ -293,7 +293,7 @@ router.post('/bulk-register', authenticateToken, requirePermission('products:wri
 // Get product by ID (public with optional auth)
 router.get('/:id', authenticateToken, async (req, res) => {
   try {
-    const branchId = req.query.branchId || DEFAULT_BRANCH;
+    const branchId = req.query.branchId || defaultBranchCode();
 
     const product = await prisma.product.findUnique({
       where: { id: req.params.id },
@@ -481,7 +481,7 @@ router.post('/', authenticateToken, requirePermission('products:write'), async (
       const inventory = await tx.inventory.create({
         data: {
           productId: product.id,
-          branchId: 'main',
+          branchId: defaultBranchCode(),
           currentStock: initialQuantity ? parseInt(initialQuantity) : 0,
           minimumStock: minStockLevel ? parseInt(minStockLevel) : 10,
           maximumStock: 1000,
