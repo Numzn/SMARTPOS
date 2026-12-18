@@ -50,4 +50,10 @@ function checkPin(pin) {
   return weak ? ['That PIN is too easy to guess. Avoid repeats and runs like 1234.'] : [];
 }
 
-module.exports = { MIN_LENGTH, MAX_LENGTH, checkPassword, checkPin, PIN_MIN, PIN_MAX };
+/** A cashier's sign-in PIN is exactly six digits and must not be an easy one. */
+function checkSignInPin(pin) {
+  if (typeof pin !== 'string' || !/^\d{6}$/.test(pin)) return ['The sign-in PIN must be exactly 6 digits.'];
+  return checkPin(pin);
+}
+
+module.exports = { MIN_LENGTH, MAX_LENGTH, checkPassword, checkPin, checkSignInPin, PIN_MIN, PIN_MAX };

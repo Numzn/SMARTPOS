@@ -427,6 +427,7 @@ async function cleanupTestData() {
   // user delete below (Shift.userId is onDelete: Restrict).
   await prisma.shift.deleteMany({ where: { user: { email: { contains: '@smartpos.test' } } } });
   await prisma.user.deleteMany({ where: { email: { contains: '@smartpos.test' } } });
+  await prisma.user.deleteMany({ where: { email: { endsWith: '@cashier.invalid' } } });
 
   await prisma.customer.deleteMany({ where: { name: { startsWith: 'TEST-Customer-' } } });
   await prisma.supplier.deleteMany({ where: { name: { startsWith: 'TEST-Supplier-' } } });
@@ -435,6 +436,8 @@ async function cleanupTestData() {
   // relation), so Till must go before Register. Sale/Shift references to
   // either are onDelete: SetNull (both optional), already unblocked by the
   // shift/sale cleanup above regardless of ordering here.
+  await prisma.tillDevice.deleteMany({ where: { till: { code: { startsWith: 'TEST-TILL-' } } } });
+  await prisma.deviceEnrolment.deleteMany({ where: { till: { code: { startsWith: 'TEST-TILL-' } } } });
   await prisma.till.deleteMany({ where: { code: { startsWith: 'TEST-TILL-' } } });
   await prisma.register.deleteMany({ where: { code: { startsWith: 'TEST-REG-' } } });
 }

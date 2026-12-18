@@ -34,4 +34,16 @@ const passwordChangeLimiter = rateLimit({
   keyGenerator: (req) => `pw|${req.user?.userId || req.ip}`,
 });
 
-module.exports = { loginLimiter: [addressLimiter, accountLimiter], passwordChangeLimiter };
+// Trading a code for a device secret is open to anyone who can reach the server,
+// so wrong codes are limited per address.
+const enrolLimiter = rateLimit({ ...failedOnly, max: 10, message: { error: 'Too many tries. Try again in a few minutes.', code: 'RATE_LIMITED' } });
+
+// PIN sign-in: the real limits are per cashier and per device (lib/pinLoginThrottle.js).
+// This catches one address trying many devices. Shops share one address, so it is loose.
+const pinAddressLimiter = rateLimit({
+  ...failedOnly,
+  max: 200,
+  requestWasSuccessful: (req, res) => res.statusCode < 400,
+});
+
+module.exports = { loginLimiter: [addressLimiter, accountLimiter], passwordChangeLimiter, enrolLimiter, pinAddressLimiter };

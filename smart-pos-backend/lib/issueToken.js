@@ -8,9 +8,10 @@ const { newSessionId } = require('./sessions');
 const { getAccountContext } = require('./accountContext');
 const { roleFromDecision } = require('./staff');
 
-async function issueToken(user, rememberMe = false) {
+async function issueToken(user, rememberMe = false, { deviceId, hours } = {}) {
   const sid = newSessionId();
-  const expiresIn = rememberMe ? '7d' : '24h';
+  // A sign-in on an enrolled till (`deviceId`) lasts one shift at most.
+  const expiresIn = hours ? `${hours}h` : rememberMe ? '7d' : '24h';
   const account = await getAccountContext(user.id);
   const tenantId = account.decision && account.decision.ok ? account.decision.tenantId : null;
   // The role this person has in the business they are signing in to.
@@ -24,11 +25,12 @@ async function issueToken(user, rememberMe = false) {
       permissions: await getEffectivePermissions(role, tenantId),
       tv: user.tokenVersion,
       sid,
+      ...(deviceId ? { dev: deviceId } : {}),
     },
     process.env.JWT_SECRET,
     { expiresIn }
   );
-  sessionManager.createSession(user.id, token, (rememberMe ? 7 : 1) * 24 * 60 * 60 * 1000, sid);
+  sessionManager.createSession(user.id, token, hours ? hours * 60 * 60 * 1000 : (rememberMe ? 7 : 1) * 24 * 60 * 60 * 1000, sid);
   return { token, sessionId: sid, expiresIn };
 }
 

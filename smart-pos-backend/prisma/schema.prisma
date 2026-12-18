@@ -23,6 +23,8 @@ model User {
   // of re-entering a full password at the register. Nullable: cashiers never
   // set one.
   pinHash     String?
+  /// A cashier who signs in with a name and PIN on an enrolled till: no real email or password.
+  pinOnly     Boolean   @default(false)
   role        Role      @default(CASHIER)
   isActive    Boolean   @default(true)
   lastLoginAt DateTime?
@@ -566,6 +568,67 @@ model CashierCartLine {
 enum CashierCartLineStatus {
   ACTIVE
   REVERSED
+}
+
+/// A browser or app enrolled as a till by a manager. It proves itself with a long
+/// secret kept on the device; only a hash is stored here. Cashiers can sign in
+/// with a PIN only from a device like this (lib/tillDevice.js).
+model TillDevice {
+  id           String    @id @default(cuid())
+  tenantId     String
+  tillId       String
+  name         String
+  secretHash   String    @unique
+  enrolledById String
+  enrolledAt   DateTime  @default(now())
+  lastSeenAt   DateTime?
+  revokedAt    DateTime?
+  revokedById  String?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  till   Till   @relation(fields: [tillId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, tillId])
+  @@index([tenantId, revokedAt])
+  @@map("till_devices")
+}
+
+/// A one-time code a manager hands out so a device can enrol itself. Only a
+/// hash of the code is stored; it works once and expires after 15 minutes.
+model DeviceEnrolment {
+  id          String    @id @default(cuid())
+  tenantId    String
+  tillId      String
+  codeHash    String    @unique
+  createdById String
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime
+  usedAt      DateTime?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  till   Till   @relation(fields: [tillId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, tillId])
+  @@index([expiresAt])
+  @@map("device_enrolments")
+}
+
+/// One row per try at a PIN sign-in, written BEFORE the PIN is checked and removed
+/// when it is right, so what is left is the failed tries (lib/pinLoginThrottle.js).
+/// No foreign keys to people or devices on purpose: the trail outlives them.
+model PinLoginAttempt {
+  id        String   @id @default(cuid())
+  tenantId  String
+  deviceId  String
+  userId    String
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, deviceId, createdAt])
+  @@index([tenantId, deviceId, userId, createdAt])
+  @@index([createdAt])
+  @@map("pin_login_attempts")
 }
 
 // One row per try at getting a supervisor sign-off (PIN or password), written
@@ -1148,9 +1211,11 @@ model Till {
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
-  register Register @relation(fields: [registerId], references: [id])
-  shifts   Shift[]
-  sales    Sale[]
+  register   Register         @relation(fields: [registerId], references: [id])
+  shifts     Shift[]
+  sales      Sale[]
+  devices    TillDevice[]
+  enrolments DeviceEnrolment[]
 
   // Owning merchant. Defaults to the original workspace until every code path sets it (phase 2).
   tenantId String @default("tenant_legacy_default")
@@ -2458,6 +2523,9 @@ model Tenant {
   cashierCartLines CashierCartLine[]
   supervisorApprovals SupervisorApproval[]
   approvalAttempts    ApprovalAttempt[]
+  tillDevices         TillDevice[]
+  deviceEnrolments    DeviceEnrolment[]
+  pinLoginAttempts    PinLoginAttempt[]
   invoices Invoice[]
   stockAdjustments StockAdjustment[]
   inventorys Inventory[]

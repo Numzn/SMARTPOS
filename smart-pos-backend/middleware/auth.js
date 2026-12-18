@@ -2,7 +2,7 @@ const jwt = require('jsonwebtoken');
 const prisma = require('../lib/prisma');
 const auditService = require('../services/auditService');
 const { DEFAULT_PERMISSIONS, getEffectivePermissions } = require('../lib/permissions');
-const { runWithTenant } = require('../lib/tenantContext');
+const { runWithTenant, runAsSystem } = require('../lib/tenantContext');
 const { evaluateTenantAccess } = require('../lib/tenancy');
 const { roleFromDecision } = require('../lib/staff');
 const { newSessionId, isTokenRevoked } = require('../lib/sessions');
@@ -178,6 +178,19 @@ const buildAuthenticator = (enforceTenant) => async (req, res, next) => {
       typeof requestedTenant === 'string' && requestedTenant ? requestedTenant : undefined
     );
     const scopeTenantId = decision.ok ? decision.tenantId : null;
+
+    // A sign-in made on an enrolled till stops working the moment that device is revoked.
+    if (decoded.dev) {
+      const device = await runAsSystem('till device session check', () =>
+        prisma.tillDevice.findUnique({ where: { id: decoded.dev }, select: { tenantId: true, revokedAt: true } })
+      );
+      if (!device || device.revokedAt || (decision.ok && device.tenantId !== decision.tenantId)) {
+        return res.status(401).json({
+          error: 'This till was switched off. Please sign in again on an enrolled till.',
+          code: 'SESSION_REVOKED'
+        });
+      }
+    }
     if (enforceTenant) {
       if (!decision.ok) {
         auditService.safeLog(auditService.eventTypes.UNAUTHORIZED_ACCESS, {

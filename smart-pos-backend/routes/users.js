@@ -11,7 +11,8 @@ const { getAccountContext, memberOfTenant, findManagedUser, findStaffTarget, isP
 const { roleOf, roleFromDecision, countOwners } = require('../lib/staff');
 const { getEffectivePermissions } = require('../lib/permissions');
 const { loginLimiter, passwordChangeLimiter } = require('../middleware/rateLimit');
-const { checkPassword, checkPin } = require('../lib/passwordPolicy');
+const { checkPassword, checkPin, checkSignInPin } = require('../lib/passwordPolicy');
+const { clearAttempts } = require('../lib/pinLoginThrottle');
 const auditService = require('../services/auditService');
 
 const VALID_ROLES = ['ADMIN', 'MANAGER', 'SUPERVISOR', 'CASHIER', 'VIEWER'];
@@ -65,6 +66,8 @@ router.get('/', authenticateToken, requireRole('ADMIN'), async (req, res) => {
             // show who is deactivated even though PUT /:id can set it — an admin
             // could disable an account and see no evidence of it afterwards.
             isActive: true,
+            pinOnly: true,
+            branchId: true,
             lastLoginAt: true,
             createdAt: true,
             updatedAt: true,
@@ -185,6 +188,155 @@ router.post('/register', authenticateToken, requireRole('ADMIN'), async (req, re
   }
 });
 
+
+/**
+ * Cashiers sign in with a name and a PIN on an enrolled till (routes/devices.js), so
+ * they have no email, no invitation and no password. An Owner or Admin adds them for
+ * any branch; a Manager for their own branch only.
+ */
+const cashierBranchAllowed = (req, branchId) => req.user.role !== 'MANAGER' || req.user.branchId === branchId;
+
+function newSignInPin() {
+  let pin;
+  do {
+    pin = String(crypto.randomInt(0, 10 ** 6)).padStart(6, '0');
+  } while (checkSignInPin(pin).length);
+  return pin;
+}
+
+router.post('/cashiers', authenticateToken, requireRole('ADMIN', 'MANAGER'), async (req, res) => {
+  try {
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    const branchId = typeof req.body?.branchId === 'string' ? req.body.branchId : '';
+    if (name.length < 2 || name.length > 80) {
+      return res.status(400).json({ error: 'Enter the cashier\'s name (2 to 80 characters).', code: 'INVALID_INPUT' });
+    }
+    if (!branchId || !cashierBranchAllowed(req, branchId)) {
+      return res.status(403).json({ error: 'You can only add cashiers to your own branch.', code: 'BRANCH_NOT_ALLOWED' });
+    }
+    const branch = await prisma.branch.findUnique({ where: { code: branchId }, select: { code: true } });
+    if (!branch) return res.status(404).json({ error: 'Branch not found.', code: 'BRANCH_NOT_FOUND' });
+
+    const supplied = req.body?.pin;
+    const pin = supplied === undefined || supplied === '' ? newSignInPin() : supplied;
+    const pinProblems = checkSignInPin(pin);
+    if (pinProblems.length) return res.status(400).json({ error: pinProblems[0], code: 'WEAK_PIN' });
+
+    // Names are the tiles on the till, so two cashiers in a branch cannot share one.
+    const sameName = await prisma.tenantMembership.count({
+      where: {
+        tenantId: req.user.tenantId,
+        isActive: true,
+        user: { pinOnly: true, isActive: true, branchId, name: { equals: name, mode: 'insensitive' } },
+      },
+    });
+    if (sameName) {
+      return res.status(409).json({ error: 'A cashier with that name already works in this branch.', code: 'NAME_TAKEN' });
+    }
+
+    const id = crypto.randomUUID();
+    const user = await prisma.user.create({
+      data: {
+        // Not a real address: it can never receive mail or be used to sign in.
+        email: `cashier-${id}@cashier.invalid`,
+        name,
+        // Nobody knows this password; the account only works through PIN sign-in.
+        password: await bcrypt.hash(crypto.randomBytes(32).toString('base64url'), 10),
+        pinHash: await bcrypt.hash(pin, 10),
+        pinOnly: true,
+        role: 'CASHIER',
+        branchId,
+        tenantMemberships: { create: { tenantId: req.user.tenantId, role: 'MEMBER', staffRole: 'CASHIER' } },
+      },
+      select: { id: true, name: true, branchId: true, role: true, pinOnly: true, createdAt: true },
+    });
+    auditService.safeLog(auditService.eventTypes.USER_CREATE, {
+      ...auditService.contextFromReq(req),
+      entityType: 'USER',
+      entityId: user.id,
+      action: 'CREATE_CASHIER',
+      newValues: { name: user.name, branchId, role: 'CASHIER', pinOnly: true },
+      description: `Cashier added: ${user.name} (${branchId})`,
+    });
+    res.status(201).json({
+      message: 'Cashier added',
+      user,
+      // Only handed back when generated; it cannot be read again.
+      temporaryPin: supplied === undefined || supplied === '' ? pin : undefined,
+    });
+  } catch (error) {
+    console.error('Error adding cashier:', error);
+    res.status(500).json({ error: 'Failed to add the cashier' });
+  }
+});
+
+/** A PIN-only cashier the caller may manage, or an error response already sent. */
+async function managedCashier(req, res) {
+  const managed = await findManagedUser(req.params.id, req.user.tenantId);
+  if (managed.error) {
+    res.status(managed.status).json({ error: managed.error, code: managed.code });
+    return null;
+  }
+  const person = managed.user;
+  if (!person.pinOnly || !cashierBranchAllowed(req, person.branchId)) {
+    res.status(404).json({ error: 'Cashier not found', code: 'USER_NOT_FOUND' });
+    return null;
+  }
+  return person;
+}
+
+router.post('/cashiers/:id/pin', authenticateToken, requireRole('ADMIN', 'MANAGER'), async (req, res) => {
+  try {
+    const person = await managedCashier(req, res);
+    if (!person) return;
+    const supplied = req.body?.pin;
+    const pin = supplied === undefined || supplied === '' ? newSignInPin() : supplied;
+    const pinProblems = checkSignInPin(pin);
+    if (pinProblems.length) return res.status(400).json({ error: pinProblems[0], code: 'WEAK_PIN' });
+    if (person.pinHash && (await bcrypt.compare(pin, person.pinHash))) {
+      return res.status(400).json({ error: 'Choose a PIN that is different from the current one.', code: 'WEAK_PIN' });
+    }
+    // A new PIN ends every sign-in the old one made and clears the lock.
+    await prisma.user.update({
+      where: { id: person.id },
+      data: { pinHash: await bcrypt.hash(pin, 10), tokenVersion: { increment: 1 } },
+    });
+    await clearAttempts(person.id);
+    auditService.safeLog(auditService.eventTypes.USER_UPDATE, {
+      ...auditService.contextFromReq(req),
+      entityType: 'USER',
+      entityId: person.id,
+      action: 'RESET_CASHIER_PIN',
+      description: `Sign-in PIN reset for cashier ${person.name}`,
+      riskLevel: 'MEDIUM',
+    });
+    res.json({ message: 'PIN set successfully', temporaryPin: supplied === undefined || supplied === '' ? pin : undefined });
+  } catch (error) {
+    console.error('Error resetting cashier PIN:', error);
+    res.status(500).json({ error: 'Failed to set the PIN' });
+  }
+});
+
+router.post('/cashiers/:id/deactivate', authenticateToken, requireRole('ADMIN', 'MANAGER'), async (req, res) => {
+  try {
+    const person = await managedCashier(req, res);
+    if (!person) return;
+    await prisma.user.update({ where: { id: person.id }, data: { isActive: false, tokenVersion: { increment: 1 } } });
+    auditService.safeLog(auditService.eventTypes.USER_UPDATE, {
+      ...auditService.contextFromReq(req),
+      entityType: 'USER',
+      entityId: person.id,
+      action: 'DEACTIVATE_CASHIER',
+      description: `Cashier ${person.name} deactivated`,
+      riskLevel: 'MEDIUM',
+    });
+    res.json({ message: 'Cashier deactivated. Their sign-ins have ended.' });
+  } catch (error) {
+    console.error('Error deactivating cashier:', error);
+    res.status(500).json({ error: 'Failed to deactivate the cashier' });
+  }
+});
+
 // Enhanced login with session management
 router.post('/login', loginLimiter, async (req, res) => {
   try {
@@ -211,7 +363,9 @@ router.post('/login', loginLimiter, async (req, res) => {
     // unknown), and only a person who has proved it learns that the account is
     // switched off. Before this, an unknown email answered at once with one
     // message and a deactivated account with another, before any password.
-    const isMatch = typeof password === 'string' && (await bcrypt.compare(password, user ? user.password : DUMMY_HASH));
+    // A PIN-only cashier has no password to give: same answer as a wrong one.
+    const isMatch =
+      typeof password === 'string' && (await bcrypt.compare(password, user ? user.password : DUMMY_HASH)) && !(user && user.pinOnly);
 
     if (!user || !isMatch) {
       if (user) {
@@ -591,6 +745,10 @@ router.put('/:id', authenticateToken, requireRole('ADMIN'), async (req, res) => 
     const targetIsOwner = membership.role === 'OWNER';
     const existingRole = roleOf(membership, existing.role);
 
+    if (existing.pinOnly && role !== undefined && role !== 'CASHIER') {
+      return res.status(400).json({ error: 'A PIN-only cashier can only be a cashier.', code: 'PIN_ONLY_ROLE' });
+    }
+
     if (targetIsOwner && req.user.tenantRole !== 'OWNER') {
       return res.status(403).json({ error: 'Only an owner can change an owner.', code: 'OWNER_PROTECTED' });
     }
@@ -711,6 +869,9 @@ router.post('/:id/ownership', authenticateToken, requireRole('ADMIN'), async (re
     if (!person.isActive) {
       return res.status(400).json({ error: 'This account is deactivated.', code: 'ACCOUNT_DEACTIVATED' });
     }
+    if (person.pinOnly) {
+      return res.status(400).json({ error: 'A PIN-only cashier cannot be an owner.', code: 'PIN_ONLY_ROLE' });
+    }
 
     let refused = false;
     await prisma.$transaction(async (tx) => {
@@ -763,6 +924,9 @@ router.post('/:id/reset-password', authenticateToken, requireRole('ADMIN'), asyn
       return res.status(403).json({ error: 'Only an owner can do this to an owner.', code: 'OWNER_PROTECTED' });
     }
     const existing = managed.user;
+    if (existing.pinOnly) {
+      return res.status(400).json({ error: 'This cashier signs in with a PIN. Reset the PIN instead.', code: 'PIN_ONLY' });
+    }
 
     const suppliedPassword = req.body?.newPassword;
     const newPassword = suppliedPassword || generateTempPassword();
@@ -815,6 +979,9 @@ router.post('/:id/pin', authenticateToken, requireRole('ADMIN'), async (req, res
       return res.status(403).json({ error: 'Only an owner can do this to an owner.', code: 'OWNER_PROTECTED' });
     }
     const existing = managed.user;
+    if (existing.pinOnly) {
+      return res.status(400).json({ error: 'Use the cashier PIN reset for this person.', code: 'PIN_ONLY' });
+    }
 
     const suppliedPin = req.body?.pin;
     let newPin = suppliedPin;

@@ -82,6 +82,7 @@ app.use('/api/supplier-returns', supplierReturnRoutes);
 app.use('/api/till', tillLockRoutes);
 app.use('/api/till', tillApprovalRoutes);
 app.use('/api/registers', registerRoutes);
+app.use('/api/devices', require('./routes/devices')); // till enrolment and cashier PIN sign-in
 app.use('/api/forecourt', forecourtRoutes);
 app.use('/api/platform', platformRoutes);
 app.use('/api/public', publicRoutes);
