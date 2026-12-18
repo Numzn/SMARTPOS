@@ -4,10 +4,12 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 const register = vi.fn();
+const registrationChallenge = vi.fn(async () => ({ challenge: 'id.1.2.4.sig' }));
+vi.mock('../../lib/registrationChallenge', () => ({ solveChallenge: async () => 42 }));
 // Indirection so a test can swap in a plain (non-spied) rejecting function: the
 // spy library re-wraps rejected promises in a way the runner reports as unhandled.
 let impl = (...a) => register(...a);
-vi.mock('../../lib/platformApi', async (orig) => ({ ...(await orig()), publicApi: { register: (...a) => impl(...a) } }));
+vi.mock('../../lib/platformApi', async (orig) => ({ ...(await orig()), publicApi: { register: (...a) => impl(...a), registrationChallenge: (...a) => registrationChallenge(...a) } }));
 const RegisterCustomerPage = (await import('./RegisterCustomerPage')).default;
 
 const setup = () => render(<MemoryRouter><RegisterCustomerPage /></MemoryRouter>);
@@ -27,7 +29,7 @@ describe('RegisterCustomerPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /submit registration/i }));
     await waitFor(() => expect(register).toHaveBeenCalled());
     const body = register.mock.calls[0][0];
-    expect(body).toMatchObject({ legalName: 'Acme Trading Ltd', adminName: 'Chanda Mwansa', adminEmail: 'chanda@acme.zm', website: '' });
+    expect(body).toMatchObject({ legalName: 'Acme Trading Ltd', adminName: 'Chanda Mwansa', adminEmail: 'chanda@acme.zm', website: '', challenge: 'id.1.2.4.sig', proof: 42 });
     expect(await screen.findByText(/registration received/i)).toBeInTheDocument();
     expect(screen.getByText(/no password is sent by email/i)).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/compliant|certified/i);

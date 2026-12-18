@@ -10,6 +10,30 @@ import { platformApi, readError } from '../../lib/platformApi';
 import { usePlatformData, fmtDate } from '../../components/platform/usePlatformData';
 
 const PAGE = 20;
+
+// Plain words for why an application looks like one we already know about.
+const WHY = {
+  TPIN: 'Same tax number (TPIN)',
+  ADMIN_EMAIL: 'Same administrator email',
+  CONTACT_EMAIL: 'Same contact email',
+  COMPANY_NAME: 'Same company name',
+  EXISTING_ACCOUNT: 'This email already has an account',
+};
+const WITH = { APPLICATION: 'application', CUSTOMER: 'customer', ACCOUNT: 'account' };
+const describe = (d) => `${WHY[d.kind] || d.kind}: ${d.with.name}${WITH[d.with.type] ? ` (${WITH[d.with.type]}${d.with.status && d.with.type !== 'ACCOUNT' ? `, ${d.with.status.toLowerCase()}` : ''})` : ''}`;
+
+const DuplicateNotes = ({ items }) => {
+  if (!items || items.length === 0) return null;
+  const blocking = items.some((d) => d.severity === 'block');
+  return (
+    <ul
+      className={`mt-2 text-xs rounded border px-2 py-1.5 space-y-0.5 ${blocking ? 'border-red-200 bg-red-50 text-red-900' : 'border-amber-200 bg-amber-50 text-amber-900'}`}
+      aria-label="Looks like a business we already know"
+    >
+      {items.map((d, i) => <li key={`${d.kind}-${d.with.id}-${i}`}>{describe(d)}</li>)}
+    </ul>
+  );
+};
 const TABS = [
   ['PENDING', 'Pending'],
   ['APPROVED', 'Approved'],
@@ -21,6 +45,7 @@ const PlatformRegistrationsPage = () => {
   const [status, setStatus] = useState('PENDING');
   const [offset, setOffset] = useState(0);
   const [approving, setApproving] = useState(null);
+  const [acknowledged, setAcknowledged] = useState(false);
   const [rejecting, setRejecting] = useState(null);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -33,11 +58,13 @@ const PlatformRegistrationsPage = () => {
     [status, offset]
   );
 
+  const needsYes = !!approving && (approving.duplicates || []).some((d) => d.severity === 'block');
+
   const doApprove = async () => {
     setBusy(true);
     setFormError('');
     try {
-      const out = await platformApi.approve(approving.id);
+      const out = await platformApi.approve(approving.id, acknowledged ? { acknowledgeDuplicates: true } : {});
       setApproving(null);
       setMessage(out.created ? `${out.tenant.tradingName} is now a customer.` : `${out.tenant.tradingName} was already approved.`);
       if (out.emailQueued) {
@@ -117,6 +144,7 @@ const PlatformRegistrationsPage = () => {
                     <div className="text-xs text-gray-500">{r.contactName} · {r.contactEmail}{r.contactPhone ? ` · ${r.contactPhone}` : ''}</div>
                     {r.notes && <div className="text-xs text-gray-600 mt-1 italic">“{r.notes}”</div>}
                     {r.rejectionReason && <div className="text-xs text-red-700 mt-1">Rejected: {r.rejectionReason}</div>}
+                    {r.status === 'PENDING' && <DuplicateNotes items={r.duplicates} />}
                   </td>
                   <td className="px-4 py-3 text-gray-700">{r.adminName}<div className="text-xs text-gray-500">{r.adminEmail}</div></td>
                   <td className="px-4 py-3"><StatusBadge value={r.source} /></td>
@@ -128,7 +156,7 @@ const PlatformRegistrationsPage = () => {
                   <td className="px-4 py-3 text-right whitespace-nowrap">
                     {r.status === 'PENDING' && (
                       <div className="flex gap-2 justify-end">
-                        <button type="button" className="btn btn-primary !py-1" onClick={() => { setFormError(''); setApproving(r); }}>
+                        <button type="button" className="btn btn-primary !py-1" onClick={() => { setFormError(''); setAcknowledged(false); setApproving(r); }}>
                           <Check className="w-3.5 h-3.5" aria-hidden="true" /> Approve<span className="sr-only"> {r.tradingName}</span>
                         </button>
                         <button type="button" className="btn btn-secondary !py-1" onClick={() => { setFormError(''); setReason(''); setRejecting(r); }}>
@@ -153,11 +181,18 @@ const PlatformRegistrationsPage = () => {
         footer={
           <>
             <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setApproving(null)}>Cancel</button>
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={doApprove}>{busy ? 'Approving…' : 'Approve and create customer'}</button>
+            <button type="button" className="btn btn-primary" disabled={busy || (needsYes && !acknowledged)} onClick={doApprove}>{busy ? 'Approving…' : 'Approve and create customer'}</button>
           </>
         }
       >
-        <ul className="text-sm text-gray-700 list-disc pl-5 space-y-1">
+        {approving && <DuplicateNotes items={approving.duplicates} />}
+        {needsYes && (
+          <label className="mt-3 flex items-start gap-2 text-sm text-gray-800">
+            <input type="checkbox" className="mt-0.5" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} />
+            <span>I have checked: this is a different business that happens to share this tax number.</span>
+          </label>
+        )}
+        <ul className="mt-3 text-sm text-gray-700 list-disc pl-5 space-y-1">
           <li>Next, you get a one-time link. Copy it and send it to this person.</li>
           <li>They choose their own password. You never need to know it.</li>
         </ul>

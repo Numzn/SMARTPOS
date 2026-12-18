@@ -155,7 +155,7 @@ async function submitRegistration(input, { source, ip, actor, req } = {}) {
   });
 }
 
-async function approveInTx(tx, registrationId, actor, req, { emailInvite = false } = {}) {
+async function approveInTx(tx, registrationId, actor, req, { emailInvite = false, acknowledged = [] } = {}) {
   const claimed = await tx.customerRegistration.updateMany({
     where: { id: registrationId, status: 'PENDING' },
     data: { status: 'APPROVED', reviewedById: actor.id, reviewedAt: new Date() },
@@ -210,6 +210,7 @@ async function approveInTx(tx, registrationId, actor, req, { emailInvite = false
     targetType: 'REGISTRATION',
     targetId: registration.id,
     tenantId: tenant.id,
+    metadata: acknowledged.length ? { acknowledgedDuplicateOf: acknowledged } : undefined,
     req,
   });
   await platformAudit.record(tx, {
@@ -272,9 +273,23 @@ async function withProvisioningRetry(fn) {
   }
 }
 
-async function approveRegistration(registrationId, platformUser, req) {
+async function approveRegistration(registrationId, platformUser, req, { acknowledgeDuplicates = false } = {}) {
   const actor = actorOf(platformUser);
-  const out = await withProvisioningRetry((tx) => approveInTx(tx, registrationId, actor, req, { emailInvite: true }));
+  const pending = await prisma.customerRegistration.findUnique({ where: { id: registrationId } });
+  let acknowledged = [];
+  if (pending && pending.status === 'PENDING') {
+    const blocking = (await findDuplicates(pending)).filter((d) => d.severity === 'block');
+    if (blocking.length && !acknowledgeDuplicates) {
+      throw new PlatformError(
+        409,
+        'DUPLICATE_REGISTRATION',
+        'This tax number already belongs to another customer or approved application. Check it is a different business, then confirm.',
+        { duplicates: blocking }
+      );
+    }
+    acknowledged = blocking.map((d) => d.with.id);
+  }
+  const out = await withProvisioningRetry((tx) => approveInTx(tx, registrationId, actor, req, { emailInvite: true, acknowledged }));
   if (out.emailQueued) emailOutbox.kick();
   return out;
 }
@@ -705,7 +720,53 @@ async function listRegistrations(query = {}) {
       include: { tenant: { select: { id: true, slug: true, status: true } } },
     }),
   ]);
-  return { total, page, pageSize, items };
+  // Only the ones still waiting for a decision need the "does this look like one we already have" check.
+  const withFlags = await Promise.all(
+    items.map(async (r) => (r.status === 'PENDING' ? { ...r, duplicates: await findDuplicates(r) } : r))
+  );
+  return { total, page, pageSize, items: withFlags };
+}
+
+/**
+ * Other applications and customers that look like the same business, for the person reviewing this one.
+ *
+ *   TPIN matching an existing customer or an approved application   -> "block": approving needs an explicit
+ *                                                                      acknowledgement (two businesses should
+ *                                                                      not trade under one tax number)
+ *   everything else (same TPIN as another pending application, same administrator or contact address, same
+ *   company name, an administrator address that already has an account)                       -> "warn"
+ */
+async function findDuplicates(reg) {
+  const ci = (v) => ({ equals: v, mode: 'insensitive' });
+  const sameAs = [{ adminEmail: ci(reg.adminEmail) }, { contactEmail: ci(reg.contactEmail) }, { legalName: ci(reg.legalName) }];
+  if (reg.tpin) sameAs.push({ tpin: ci(reg.tpin) });
+  const tenantMatch = [{ legalName: ci(reg.legalName) }];
+  if (reg.tpin) tenantMatch.push({ tpin: ci(reg.tpin) });
+
+  const [registrations, tenants, account] = await Promise.all([
+    prisma.customerRegistration.findMany({ where: { id: { not: reg.id }, OR: sameAs } }),
+    prisma.tenant.findMany({ where: { OR: tenantMatch, NOT: { registrationId: reg.id } } }),
+    prisma.user.findFirst({ where: { email: ci(reg.adminEmail) }, select: { id: true } }),
+  ]);
+
+  const found = [];
+  const eq = (a, b) => a && b && String(a).toLowerCase() === String(b).toLowerCase();
+  for (const o of registrations) {
+    const who = { type: 'APPLICATION', id: o.id, name: o.tradingName, status: o.status };
+    // An approved application is already a customer, listed below; do not show the same business twice.
+    const isCustomerToo = o.status === 'APPROVED';
+    if (reg.tpin && eq(o.tpin, reg.tpin) && !isCustomerToo) found.push({ kind: 'TPIN', severity: 'warn', with: who });
+    if (eq(o.adminEmail, reg.adminEmail) || eq(o.contactEmail, reg.adminEmail)) found.push({ kind: 'ADMIN_EMAIL', severity: 'warn', with: who });
+    else if (eq(o.contactEmail, reg.contactEmail) || eq(o.adminEmail, reg.contactEmail)) found.push({ kind: 'CONTACT_EMAIL', severity: 'warn', with: who });
+    if (eq(o.legalName, reg.legalName) && !isCustomerToo) found.push({ kind: 'COMPANY_NAME', severity: 'warn', with: who });
+  }
+  for (const t of tenants) {
+    const who = { type: 'CUSTOMER', id: t.id, name: t.tradingName, status: t.status };
+    if (reg.tpin && eq(t.tpin, reg.tpin)) found.push({ kind: 'TPIN', severity: 'block', with: who });
+    if (eq(t.legalName, reg.legalName)) found.push({ kind: 'COMPANY_NAME', severity: 'warn', with: who });
+  }
+  if (account) found.push({ kind: 'EXISTING_ACCOUNT', severity: 'warn', with: { type: 'ACCOUNT', id: account.id, name: reg.adminEmail, status: 'EXISTS' } });
+  return found;
 }
 
 async function getRegistration(id) {
@@ -714,7 +775,7 @@ async function getRegistration(id) {
     include: { tenant: { select: { id: true, slug: true, status: true } } },
   });
   if (!reg) throw new PlatformError(404, 'REGISTRATION_NOT_FOUND', 'Registration not found.');
-  return reg;
+  return { ...reg, duplicates: await findDuplicates(reg) };
 }
 
 async function overview() {

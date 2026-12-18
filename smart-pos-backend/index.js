@@ -139,6 +139,15 @@ app.listen(PORT, HOST, () => {
   // submit anything stuck), so each says so; see lib/tenantContext.js.
   const { runAsSystem } = require('./lib/tenantContext');
 
+  // A release can add a permission; give every business the ones its copy of the matrix lacks.
+  setTimeout(() => {
+    require('./lib/permissionTopUp').topUpPermissions()
+      .then(({ added, businesses, checked }) => {
+        if (added) console.log(`Permission top-up: added ${added} missing permission(s) to ${businesses} of ${checked} business(es)`);
+      })
+      .catch((err) => console.error('[Permission top-up] failed:', err.message));
+  }, 5_000);
+
   if (process.env.FISCAL_RECONCILE_ENABLED !== 'false') {
     const { reconcileStuckFiscalRecords } = require('./lib/fiscalReconcile');
     const intervalMs = parseInt(process.env.FISCAL_RECONCILE_INTERVAL_MS || '300000', 10);

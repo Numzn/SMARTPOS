@@ -21,7 +21,7 @@ export const platformApi = {
   issueInvitation: (id, email) => data(api.post(`/platform/customers/${id}/invitations`, { email })),
   revokeInvitation: (id, invitationId) => data(api.delete(`/platform/customers/${id}/invitations/${invitationId}`)),
   registrations: (params) => data(api.get(`/platform/registrations${qs(params)}`)),
-  approve: (id) => data(api.post(`/platform/registrations/${id}/approve`, {})),
+  approve: (id, body = {}) => data(api.post(`/platform/registrations/${id}/approve`, body)),
   reject: (id, reason) => data(api.post(`/platform/registrations/${id}/reject`, { reason })),
   audit: (params) => data(api.get(`/platform/audit${qs(params)}`)),
   emails: (params) => data(api.get(`/platform/emails${qs(params)}`)),
@@ -30,6 +30,7 @@ export const platformApi = {
 
 /** Unauthenticated: customer self-registration and invitation acceptance. */
 export const publicApi = {
+  registrationChallenge: () => data(api.get('/public/registration-challenge')),
   register: (body) => data(api.post('/public/registrations', body)),
   invitation: (token) => data(api.get(`/public/invitations/${encodeURIComponent(token)}`)),
   accept: (token, body) => data(api.post(`/public/invitations/${encodeURIComponent(token)}/accept`, body)),

@@ -11,11 +11,13 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const svc = require('../services/platformService');
 const staffInvitations = require('../lib/staffInvitations');
+const registrationChallenge = require('../lib/registrationChallenge');
 
 const DEFAULT_LIMITS = {
   register: { windowMs: 60 * 60 * 1000, max: 30 },
   inviteRead: { windowMs: 15 * 60 * 1000, max: 40 },
   inviteAccept: { windowMs: 15 * 60 * 1000, max: 10 },
+  challenge: { windowMs: 15 * 60 * 1000, max: 60 },
 };
 
 // Invitation routes are keyed by address AND link, so one person retrying
@@ -51,6 +53,11 @@ function buildPublicRouter(limits = DEFAULT_LIMITS) {
     return res.status(500).json({ error: 'Something went wrong.', code: 'INTERNAL_ERROR' });
   };
 
+  // A fresh puzzle for the sign-up form (see lib/registrationChallenge.js).
+  router.get('/registration-challenge', limiter(limits.challenge || DEFAULT_LIMITS.challenge), (req, res) => {
+    res.json(registrationChallenge.issue());
+  });
+
   router.post('/registrations', limiter(limits.register), async (req, res) => {
     try {
       const body = req.body || {};
@@ -58,6 +65,13 @@ function buildPublicRouter(limits = DEFAULT_LIMITS) {
       // exactly as if it succeeded so a bot learns nothing.
       if (typeof body.website === 'string' && body.website.trim() !== '') {
         return res.status(202).json({ message: 'Thank you. Your registration has been received.' });
+      }
+      const proved = registrationChallenge.verify(body.challenge, body.proof);
+      if (!proved.ok) {
+        return res.status(400).json({
+          error: 'We could not check that this form was filled in by a person. Please reload the page and try again.',
+          code: 'CHALLENGE_FAILED',
+        });
       }
       await svc.submitRegistration(body, { source: 'SELF_SERVICE', ip: req.ip, actor: null, req });
       return res.status(202).json({ message: 'Thank you. Your registration has been received and will be reviewed by NUMZ.' });

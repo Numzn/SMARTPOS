@@ -14,6 +14,7 @@ module.exports = defineConfig({
     fileParallelism: false,
     // The suite calls the database directly, with no signed-in request around it.
     // Honoured only while vitest runs (lib/tenantContext.js); production never defaults.
-    env: { TENANT_TEST_FALLBACK: 'tenant_legacy_default' },
+    // The public sign-up puzzle is off for the many tests that post sign-ups; its own tests switch it on.
+    env: { TENANT_TEST_FALLBACK: 'tenant_legacy_default', REGISTRATION_CHALLENGE: 'off' },
   },
 });

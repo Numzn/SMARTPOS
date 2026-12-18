@@ -1,9 +1,18 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import PublicShell from './PublicShell';
 import DoAndDont from './DoAndDont';
 import { TextField } from '../../components/ui/Field';
 import { publicApi, readError } from '../../lib/platformApi';
+import { solveChallenge } from '../../lib/registrationChallenge';
+
+// Asks the server for a puzzle and solves it. Started as the page opens, so it is ready by the time
+// the form is filled in.
+const preparePuzzle = async () => {
+  const { challenge } = await publicApi.registrationChallenge();
+  return { challenge, proof: await solveChallenge(challenge) };
+};
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const EMPTY = {
   legalName: '', tradingName: '', tpin: '', address: '',
@@ -23,6 +32,11 @@ const RegisterCustomerPage = () => {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const puzzle = useRef(null);
+
+  useEffect(() => {
+    puzzle.current = preparePuzzle().catch(() => null);
+  }, []);
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -34,7 +48,16 @@ const RegisterCustomerPage = () => {
     // The person registering is the administrator.
     const body = { ...form, adminName: form.contactName, adminEmail: form.contactEmail };
     try {
-      await publicApi.register(body);
+      // The form check. If the first puzzle was not ready or has gone stale, get a fresh one and try once more.
+      let attempt = (await puzzle.current) || (await preparePuzzle());
+      try {
+        await publicApi.register({ ...body, ...attempt });
+      } catch (err) {
+        if (!(err && err.data && err.data.code === 'CHALLENGE_FAILED')) throw err;
+        await pause(1700); // the server wants a moment between getting a puzzle and sending the form
+        attempt = await preparePuzzle();
+        await publicApi.register({ ...body, ...attempt });
+      }
       setDone(true);
     } catch (err) {
       const r = readError(err);

@@ -58,7 +58,9 @@ router.delete('/customers/:id/invitations/:invitationId', handle(async (req, res
 router.get('/registrations', handle(async (req, res) => res.json(await svc.listRegistrations(req.query))));
 router.get('/registrations/:id', handle(async (req, res) => res.json(await svc.getRegistration(req.params.id))));
 router.post('/registrations/:id/approve', handle(async (req, res) => {
-  const out = await svc.approveRegistration(req.params.id, req.user, req);
+  const out = await svc.approveRegistration(req.params.id, req.user, req, {
+    acknowledgeDuplicates: Boolean(req.body && req.body.acknowledgeDuplicates === true),
+  });
   res.status(out.created ? 201 : 200).json(out);
 }));
 router.post('/registrations/:id/reject', handle(async (req, res) => {

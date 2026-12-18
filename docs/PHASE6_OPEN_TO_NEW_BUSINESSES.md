@@ -49,3 +49,18 @@ lets any signed-in person ask whether the business can sell yet.
   explicitly; `seed-inventory` stock helpers use a plain client and may need the same.
 - Still open: CAPTCHA on public registration, duplicate-TPIN warning on the review screen, database
   row-level security as a third layer, data export and close-out for a leaving business.
+
+## Follow-up: permission top-up and registration hardening
+
+- **Permission top-up** (`lib/permissionTopUp.js`, runs once at server start): adds any permission a release
+  added to the defaults to every business's own matrix, as granted. A permission an administrator switched
+  off has a row, so it stays off; existing rows are never changed. Safe to run twice.
+- **Look-alike warnings on registration review**: each pending application is checked against other
+  applications, customers and existing accounts (same tax number, administrator or contact email, company
+  name). A tax number that already belongs to a customer needs a deliberate "I have checked" before approval
+  (`409 DUPLICATE_REGISTRATION` otherwise), and the acknowledgement is written to the audit log. Manual
+  customer creation by the platform owner is not gated.
+- **Sign-up puzzle** (`lib/registrationChallenge.js`): the public form fetches a signed puzzle and the browser
+  solves it in about a second. Single use, expires after 30 minutes, form must be at least 1.5 s old. It slows
+  mass sign-ups; it is not a picture CAPTCHA and does not stop a determined person. Emergency switch:
+  `REGISTRATION_CHALLENGE=off`.
