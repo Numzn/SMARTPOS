@@ -1,6 +1,6 @@
 import React from 'react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, act } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 
 let mockAuth;
@@ -96,58 +96,26 @@ describe('LandingGate', () => {
   });
 });
 
-describe('LandingPage motion', () => {
-  const setReducedMotion = (reduce) => {
-    window.matchMedia = (query) => ({
-      matches: reduce && /prefers-reduced-motion/.test(query),
-      media: query,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    });
-  };
-
-  afterEach(() => {
-    vi.useRealTimers();
-    delete window.matchMedia;
-  });
-
-  it('rings up the sample items, takes payment and starts again', () => {
-    setReducedMotion(false);
+describe('LandingPage look', () => {
+  it('is a still page: no animation classes, timers or drawn "live" widgets', () => {
     vi.useFakeTimers();
-    renderPage();
-    expect(screen.getByText('Ready for the next customer…')).toBeInTheDocument();
-    expect(screen.getByText('Take payment')).toBeInTheDocument();
-
-    // Each step schedules the next only after React has re-rendered, so advance one step at a time.
-    for (const ms of [900, 1000, 1000]) act(() => { vi.advanceTimersByTime(ms); }); // one, two, three items
-    expect(screen.getByText('Bread')).toBeInTheDocument();
-    expect(screen.getByText('Sugar')).toBeInTheDocument();
-    expect(screen.getByText('124.00')).toBeInTheDocument();
-
-    act(() => { vi.advanceTimersByTime(1200); });
-    expect(screen.getByText('Paid ✓')).toBeInTheDocument();
-
-    for (const ms of [1800, 1600]) act(() => { vi.advanceTimersByTime(ms); }); // rest, then around again
-    expect(screen.getByText('Ready for the next customer…')).toBeInTheDocument();
-  });
-
-  it('shows a still, complete till when the visitor asks for reduced motion', () => {
-    setReducedMotion(true);
-    vi.useFakeTimers();
-    renderPage();
-    expect(screen.getByText('Bread')).toBeInTheDocument();
-    expect(screen.getByText('124.00')).toBeInTheDocument();
-    act(() => { vi.advanceTimersByTime(20000); });
-    expect(screen.getByText('124.00')).toBeInTheDocument();
-    expect(screen.queryByText('Paid ✓')).not.toBeInTheDocument();
-    expect(screen.getAllByRole('heading', { level: 3 }).length).toBeGreaterThanOrEqual(7);
-  });
-
-  it('stops its timers when the page is left', () => {
-    setReducedMotion(false);
-    vi.useFakeTimers();
-    const { unmount } = renderPage();
-    unmount();
+    const { container, unmount } = renderPage();
+    expect(container.innerHTML).not.toMatch(/animate-|blur-3xl|bg-clip-text|backdrop-blur/);
     expect(vi.getTimerCount()).toBe(0);
+    unmount();
+    vi.useRealTimers();
+  });
+
+  it('shows one clearly labelled example receipt, with made-up items', () => {
+    renderPage();
+    expect(screen.getByText('An example receipt, with made-up items.')).toBeInTheDocument();
+    expect(screen.getByText('Bread')).toBeInTheDocument();
+    expect(screen.getByText('TOTAL')).toBeInTheDocument();
+  });
+
+  it('describes how to get started in three plain steps', () => {
+    renderPage();
+    expect(screen.getAllByRole('listitem').length).toBeGreaterThanOrEqual(7);
+    expect(document.body.textContent).toMatch(/one-time link/);
   });
 });
