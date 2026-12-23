@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 
 let mockAuth;
@@ -49,7 +49,10 @@ describe('LandingPage', () => {
 
   it('loads nothing from outside the app', () => {
     const { container } = renderPage();
-    expect(container.querySelector('script, img, iframe, link[href^="http"]')).toBeNull();
+    expect(container.querySelector('script, iframe, link[href^="http"]')).toBeNull();
+    container.querySelectorAll('img, source').forEach((el) => {
+      expect(el.getAttribute('src') || el.getAttribute('srcset')).not.toMatch(/^(https?:)?\/\//);
+    });
     container.querySelectorAll('a').forEach((a) => expect(a.getAttribute('href')).toMatch(/^\//));
   });
 });
@@ -106,16 +109,31 @@ describe('LandingPage look', () => {
     vi.useRealTimers();
   });
 
-  it('shows one clearly labelled example receipt, with made-up items', () => {
+  it('describes every picture, reserves its space, and says the shop is made up', () => {
+    const { container } = renderPage();
+    const pictures = container.querySelectorAll('img');
+    expect(pictures.length).toBe(5);
+    pictures.forEach((img) => {
+      expect(img.getAttribute('alt')).toBeTruthy();
+      expect(img).toHaveAttribute('width');
+      expect(img).toHaveAttribute('height');
+    });
+    expect(screen.getByText(/All pictures on this page show a made-up shop/)).toBeInTheDocument();
+  });
+
+  it('shows the default access of each role, matching the backend defaults', () => {
     renderPage();
-    expect(screen.getByText('An example receipt, with made-up items.')).toBeInTheDocument();
-    expect(screen.getByText('Bread')).toBeInTheDocument();
-    expect(screen.getByText('TOTAL')).toBeInTheDocument();
+    const row = (name) => within(screen.getByRole('row', { name: new RegExp(name) })).getAllByRole('cell').map((c) => c.textContent);
+    expect(row('Sell and print receipts')).toEqual(['Yes', 'Yes', 'Yes', 'Yes']); // sales:write
+    expect(row('Check a shift against')).toEqual(['No', 'Yes', 'Yes', 'Yes']); // shifts:reconcile
+    expect(row('Refund a sale')).toEqual(['No', 'No', 'Yes', 'Yes']); // sales:refund
+    expect(row('Change products and prices')).toEqual(['No', 'No', 'Yes', 'Yes']); // products:write
+    expect(row('Decide who can do what')).toEqual(['No', 'No', 'No', 'Yes']); // roles:manage
   });
 
   it('describes how to get started in three plain steps', () => {
     renderPage();
-    expect(screen.getAllByRole('listitem').length).toBeGreaterThanOrEqual(7);
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
     expect(document.body.textContent).toMatch(/one-time link/);
   });
 });
