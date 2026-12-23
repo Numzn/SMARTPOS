@@ -446,10 +446,40 @@ describe('administrator invitations', () => {
   });
 
   it('a platform account cannot also become a company administrator', async () => {
-    const { invitation } = await provision({ adminEmail: owner.email });
+    // Invited first, given platform access afterwards: the only way such an invitation can still exist.
+    const person = await prisma.user.create({
+      data: { email: `later-${uniq()}@platform.test`, name: 'Later Platform', password: await bcrypt.hash('x'.repeat(14), 4), role: 'VIEWER' },
+    });
+    const { invitation } = await provision({ adminEmail: person.email });
+    expect((await info(invitation.token)).body.needsOtherEmail).toBe(false);
+    await prisma.platformAccess.create({ data: { userId: person.id, role: 'PLATFORM_OWNER' } });
+    expect((await info(invitation.token)).body.needsOtherEmail).toBe(true);
     const res = await accept(invitation.token, { password: 'x'.repeat(14) });
     expect(res.status).toBe(409);
     expect(res.body.code).toBe('PLATFORM_ACCOUNT');
+  });
+
+  it('a business is not approved, or invited, on a platform login email', async () => {
+    const body = company({ adminEmail: owner.email.toUpperCase() });
+    await request(app).post('/api/public/registrations').send(body);
+    const reg = await prisma.customerRegistration.findFirst({ where: { contactEmail: body.contactEmail } });
+    const refused = await approve(reg.id);
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('PLATFORM_ACCOUNT');
+    // Nothing half-done: still waiting for review, no customer created.
+    expect((await prisma.customerRegistration.findUnique({ where: { id: reg.id } })).status).toBe('PENDING');
+    expect(await prisma.tenant.count({ where: { registrationId: reg.id } })).toBe(0);
+
+    const { tenant } = await provision();
+    const invite = (email) => request(app).post(`/api/platform/customers/${tenant.id}/invitations`).set(auth(owner)).send({ email });
+    const again = await invite(owner.email);
+    expect(again.status).toBe(409);
+    expect(again.body.code).toBe('PLATFORM_ACCOUNT');
+    // The way out: a different address, "+" addresses included, gets a normal new account.
+    const other = await invite(`shop+${uniq()}@platform.test`);
+    expect(other.status).toBe(201);
+    expect((await info(other.body.invitation.token)).body).toMatchObject({ accountExists: false, needsOtherEmail: false });
+    expect((await accept(other.body.invitation.token, { name: 'Shop Owner', password: 'a long passphrase here' })).status).toBe(200);
   });
 
   it('invitations of a suspended customer stop working', async () => {

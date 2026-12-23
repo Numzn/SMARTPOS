@@ -103,6 +103,23 @@ const AcceptInvitationPage = () => {
     );
   }
 
+  if (info.needsOtherEmail) {
+    return (
+      <PublicShell title="This invitation needs a different email">
+        <div className="panel panel-body space-y-3 text-sm text-gray-700" role="alert">
+          <p>
+            {info.email} is already used to sign in to the NUMZ platform. That login cannot also be used inside a
+            business, so this invitation cannot be accepted.
+          </p>
+          <p>
+            Ask {staff ? info.invitedBy || 'the person who invited you' : 'NUMZ'} to send the invitation for{' '}
+            {info.company} to a different email address. You will choose your own password there.
+          </p>
+        </div>
+      </PublicShell>
+    );
+  }
+
   return (
     <PublicShell
       title={staff ? `Join ${info.company}` : `Set up ${info.company}`}
@@ -116,8 +133,8 @@ const AcceptInvitationPage = () => {
         {error && <div className="p-3 text-sm border border-red-200 bg-red-50 text-red-800 rounded" role="alert">{error}</div>}
         {info.accountExists ? (
           <>
-            <p className="text-sm text-gray-700">You already have a SmartPOS account with this email. Enter its current password. Nothing about that account changes except that you also work at {info.company}{staff ? ` as ${info.roleLabel}` : ' as an administrator'}.</p>
-            <TextField label="Your current password" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} error={fields.password} autoComplete="current-password" />
+            <p className="text-sm text-gray-700">{info.email} already has an account here, so there is no new password to create. Enter the password you already use to sign in with it. Nothing about that account changes except that you also work at {info.company}{staff ? ` as ${info.roleLabel}` : ' as an administrator'}.</p>
+            <TextField label="Your current password" type="password" hint={`Forgotten it? Ask ${staff ? info.invitedBy || 'the person who invited you' : 'NUMZ'} to send the invitation to a different email address.`} required value={password} onChange={(e) => setPassword(e.target.value)} error={fields.password} autoComplete="current-password" />
           </>
         ) : (
           <>

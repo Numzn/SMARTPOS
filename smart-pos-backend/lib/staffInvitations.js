@@ -330,7 +330,7 @@ async function getInfo(token) {
     const inv = await findLive(token);
     if (!inv) throw INVALID_LINK();
     const [account, inviter] = await Promise.all([
-      prisma.user.findFirst({ where: { email: { equals: inv.email, mode: 'insensitive' } }, select: { id: true } }),
+      prisma.user.findFirst({ where: { email: { equals: inv.email, mode: 'insensitive' } }, select: { id: true, platformAccess: { select: { isActive: true } } } }),
       prisma.user.findUnique({ where: { id: inv.invitedById }, select: { name: true } }),
     ]);
     return {
@@ -342,6 +342,7 @@ async function getInfo(token) {
       invitedBy: inviter ? inviter.name : null,
       accessEndsAt: inv.accessEndsAt,
       accountExists: !!account,
+      needsOtherEmail: !!(account && account.platformAccess && account.platformAccess.isActive),
       expiresAt: inv.expiresAt,
     };
   });

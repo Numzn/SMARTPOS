@@ -155,6 +155,18 @@ async function submitRegistration(input, { source, ip, actor, req } = {}) {
   });
 }
 
+/**
+ * A platform login can never accept a company invitation (see acceptInvitation), so do not
+ * send one: the person would be asked for a password and then refused.
+ */
+async function assertNotPlatformLogin(tx, email, message, fields) {
+  const account = await tx.user.findFirst({
+    where: { email: { equals: email, mode: 'insensitive' }, platformAccess: { is: { isActive: true } } },
+    select: { id: true },
+  });
+  if (account) throw new PlatformError(409, 'PLATFORM_ACCOUNT', message, fields);
+}
+
 async function approveInTx(tx, registrationId, actor, req, { emailInvite = false, acknowledged = [] } = {}) {
   const claimed = await tx.customerRegistration.updateMany({
     where: { id: registrationId, status: 'PENDING' },
@@ -178,6 +190,11 @@ async function approveInTx(tx, registrationId, actor, req, { emailInvite = false
   }
 
   const registration = await tx.customerRegistration.findUnique({ where: { id: registrationId } });
+  await assertNotPlatformLogin(
+    tx, registration.adminEmail,
+    `${registration.adminEmail} is a NUMZ platform login, which cannot also run a business. Register the business with a different administrator email.`,
+    { adminEmail: 'This is a NUMZ platform login. Use a different email address.' }
+  );
   const slug = await uniqueSlug(tx, registration.tradingName);
   const tenant = await tx.tenant.create({
     data: {
@@ -373,6 +390,11 @@ async function issueInvitation(tenantId, email, platformUser, req) {
     }
     const target = lowerEmail(email) || (tenant.registration && tenant.registration.adminEmail) || '';
     if (!EMAIL_RE.test(target)) throw new PlatformError(400, 'VALIDATION_FAILED', 'Enter a valid email address.', { email: 'Enter a valid email address.' });
+    await assertNotPlatformLogin(
+      tx, target,
+      `${target} is a NUMZ platform login, which cannot also run a business. Use a different email address.`,
+      { email: 'This is a NUMZ platform login. Use a different email address.' }
+    );
     const { record, token } = await createInvitation(tx, { tenantId, email: target, createdById: actor.id });
     await platformAudit.record(tx, {
       actor,
@@ -430,12 +452,14 @@ async function getInvitationInfo(token) {
   if (!inv) throw INVALID_INVITE();
   const existing = await prisma.user.findFirst({
     where: { OR: [{ email: inv.email }, { email: inv.email.toLowerCase() }] },
-    select: { id: true },
+    select: { id: true, platformAccess: { select: { isActive: true } } },
   });
   return {
     company: inv.tenant.tradingName,
     email: inv.email,
     accountExists: !!existing,
+    // Accepting would be refused whatever password is given, so the page says so instead of asking.
+    needsOtherEmail: !!(existing && existing.platformAccess && existing.platformAccess.isActive),
     expiresAt: inv.expiresAt,
   };
 }

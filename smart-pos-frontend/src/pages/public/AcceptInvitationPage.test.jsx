@@ -62,6 +62,18 @@ describe('AcceptInvitationPage (staff invitation)', () => {
     expect(await screen.findByLabelText(/Your current password/)).toBeInTheDocument();
     expect(screen.queryByLabelText(/full name/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Confirm and join' })).toBeInTheDocument();
+    expect(screen.getByText(/lee@example.com already has an account here, so there is no new password to create/)).toBeInTheDocument();
+    expect(screen.getByText(/Forgotten it\? Ask Boss Bwalya/)).toBeInTheDocument();
+  });
+
+  it('a platform login is told to use another email, and is never asked for a password', async () => {
+    invitation.mockResolvedValue({ ...staff, kind: 'COMPANY_ADMIN', accountExists: true, needsOtherEmail: true });
+    renderIt();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('lee@example.com is already used to sign in to the NUMZ platform');
+    expect(alert).toHaveTextContent('Ask NUMZ to send the invitation for Acme Shop to a different email address');
+    expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('a dead link shows the plain message', async () => {
