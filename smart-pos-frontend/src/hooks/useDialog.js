@@ -1,4 +1,6 @@
 import { useEffect, useRef } from 'react';
+import { useBackToClose } from './useBackToClose';
+import { isPhoneScreen } from './useMediaQuery';
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -24,11 +26,14 @@ export function useDialog(open, onClose) {
     close.current = onClose;
   });
 
+  useBackToClose(open, onClose);
+
   useEffect(() => {
     if (!open) return undefined;
 
     previouslyFocused.current = document.activeElement;
-    const focusTarget = panelRef.current?.querySelector(FOCUSABLE) || panelRef.current;
+    // On a phone the sheet itself takes focus: there's no Tab key, and a ring on ✕ reads as selected.
+    const focusTarget = (!isPhoneScreen() && panelRef.current?.querySelector(FOCUSABLE)) || panelRef.current;
     focusTarget?.focus?.();
 
     const onKeyDown = (e) => {

@@ -3,6 +3,7 @@ import Modal from '../ui/Modal';
 import { SelectField } from '../ui/Field';
 import { createEnrolmentCode, fetchDevices, fetchEnrollableTills, revokeDevice } from '../../api/devicesApi';
 import { displayBranchCode } from '../../lib/branchCode';
+import { cardTable } from '../../lib/cardTable';
 
 const when = (v) => (v ? new Date(v).toLocaleString() : 'Never');
 const problemOf = (err, fallback) => err?.data?.error || err?.message || fallback;
@@ -86,7 +87,7 @@ const TillsTab = () => {
         <div className="bg-white rounded-lg shadow p-8 text-center text-gray-500">No tills are set up yet.</div>
       ) : (
         <div className="bg-white rounded-lg shadow overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200">
+          <table ref={cardTable} className="phone-cards min-w-full divide-y divide-gray-200">
             <thead className="bg-gray-50">
               <tr>
                 {['Device', 'Till', 'Branch', 'Set up', 'Last seen', 'Status'].map((h) => (

@@ -76,12 +76,12 @@ const RolesPage = () => {
   }
 
   return (
-    <div className="space-y-6 p-4 sm:p-6">
+    <div className="space-y-6 p-4 sm:p-6 max-md:p-0">
       <div className="flex items-center gap-2">
         <ShieldCheck className="w-5 h-5 text-gray-500" strokeWidth={1.5} />
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Roles &amp; Permissions</h1>
-          <p className="text-gray-600 text-sm">
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 max-md:hidden">Roles &amp; Permissions</h1>
+          <p className="text-gray-600 text-sm max-md:hidden">
             Toggling a permission here takes effect on the affected role&apos;s next request — no
             deploy, no restart. This does not change who can approve PIN-gated exceptions
             (discounts, reversals) — that authority is a separate, rank-based system.

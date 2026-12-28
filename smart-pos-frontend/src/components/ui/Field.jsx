@@ -63,6 +63,7 @@ export const TextField = ({
       <input
         id={id}
         type={type}
+        inputMode={type === 'number' ? 'decimal' : undefined}
         value={value ?? ''}
         onChange={onChange}
         aria-invalid={error ? 'true' : undefined}

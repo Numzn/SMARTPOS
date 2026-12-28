@@ -4,6 +4,7 @@ import { cashierApi } from '../../services/userService';
 import { fetchBranches } from '../../api/branchesApi';
 import { useAuth } from '../../contexts/AuthContext';
 import CashierPinModal from './CashierPinModal';
+import { cardTable } from '../../lib/cardTable';
 
 const when = (v) => (v ? new Date(v).toLocaleString() : 'Never');
 const problemOf = (err, fallback) => err?.data?.error || err?.message || fallback;
@@ -91,7 +92,7 @@ const CashiersTab = () => {
         <div className="bg-white rounded-lg shadow p-8 text-center text-gray-500">No cashiers yet. Add the first one.</div>
       ) : (
         <div className="bg-white rounded-lg shadow overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200">
+          <table ref={cardTable} className="phone-cards min-w-full divide-y divide-gray-200">
             <thead className="bg-gray-50">
               <tr>
                 {['Name', 'Branch', 'Status', 'Last sign-in'].map((h) => (

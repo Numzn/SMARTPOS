@@ -19,7 +19,7 @@ const DashboardHeader = ({ selectedTimeframe, onTimeframeChange, onRefresh, last
 
   return (
     <div className="panel mb-4">
-      <div className="panel-header flex items-center justify-between gap-4">
+      <div className="panel-header flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div>
           <h1 className="text-sm font-semibold text-gray-900">Operations overview</h1>
           <p className="text-xs text-gray-500 mt-0.5">

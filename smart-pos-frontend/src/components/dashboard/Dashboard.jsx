@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import api from '../../services/api';
 import { usePermissions } from '../../hooks/usePermissions';
 import DashboardHeader from './DashboardHeader';
@@ -18,6 +19,7 @@ const Dashboard = () => {
   // Supervisor and "store-wide" for Manager+, per the role's business
   // definition rather than an invented dashboard-specific flag.
   const showBusinessKpis = canAccess.viewReports;
+  const navigate = useNavigate();
 
   const [stats, setStats] = useState({
     todaySales: 0,
@@ -82,7 +84,7 @@ const Dashboard = () => {
       {canAccess.reconcileShift && <PendingReconciliation />}
 
       {showBusinessKpis && <DashboardStats stats={stats} isLoading={isLoading} />}
-      <QuickActions onActionClick={(a) => (window.location.href = a.path)} />
+      <QuickActions onActionClick={(a) => navigate(a.path)} />
 
       {showBusinessKpis && (
         <>

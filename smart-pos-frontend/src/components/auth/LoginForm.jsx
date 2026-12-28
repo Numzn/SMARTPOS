@@ -102,7 +102,8 @@ const LoginForm = () => {
 
       <div className="flex-1 flex items-center justify-center p-6">
         <div className="w-full max-w-sm">
-          <div className="lg:hidden mb-6">
+          <div className="lg:hidden mb-6 max-md:mb-8 max-md:flex max-md:flex-col max-md:items-center max-md:text-center">
+            <img src="/icon.svg" alt="" className="md:hidden mb-3 h-16 w-16" />
             <h1 className="text-lg font-semibold text-gray-900">Smart POS</h1>
             <p className="text-xs text-gray-500">Sign in to continue</p>
           </div>

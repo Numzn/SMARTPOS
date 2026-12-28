@@ -1,6 +1,9 @@
+import { notify } from '../lib/notify';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { Download, Upload, Satellite, Smartphone, Plus, Package, CheckCircle2, Tag, AlertTriangle, Search } from 'lucide-react';
+import { Download, Upload, Satellite, Smartphone, Plus, Package, CheckCircle2, Tag, AlertTriangle, Search, MoreHorizontal } from 'lucide-react';
+import Modal from '../components/ui/Modal';
+import { useIsPhone } from '../hooks/useMediaQuery';
 import ProductImportModal from '../components/products/ProductImportModal';
 import BulkRegisterModal from '../components/products/BulkRegisterModal';
 import { productImportApi } from '../services/productImportService';
@@ -23,6 +26,8 @@ import {
 
 const ProductsPage = () => {
   const zraOff = useOutletContext()?.zraStatus === 'off';
+  const phone = useIsPhone();
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [inventory, setInventory] = useState([]);
@@ -138,7 +143,7 @@ const ProductsPage = () => {
       refreshCatalog();
       const saved = getSavedProductFromResult(result);
       if (saved?.zraRegistrationStatus === 'FAILED') {
-        alert(
+        notify(
           `Product saved, but ZRA registration failed: ${
             saved.zraRegistrationError || 'Unknown error'
           }. You can retry from the product list.`
@@ -146,7 +151,7 @@ const ProductsPage = () => {
       }
     } catch (error) {
       console.error('Error creating product:', error);
-      alert(`Error: ${error.message}`);
+      notify(`Error: ${error.message}`);
     } finally {
       setSaving(false);
     }
@@ -164,17 +169,17 @@ const ProductsPage = () => {
       refreshCatalog();
       const saved = getSavedProductFromResult(result);
       if (saved?.zraRegistrationStatus === 'FAILED') {
-        alert(
+        notify(
           `Product saved, but ZRA registration failed: ${
             saved.zraRegistrationError || 'Unknown error'
           }. You can retry from the product list.`
         );
       } else {
-        alert(result.message || 'Product updated successfully!');
+        notify(result.message || 'Product updated successfully!');
       }
     } catch (error) {
       console.error('Error updating product:', error);
-      alert(`Error: ${error.message}`);
+      notify(`Error: ${error.message}`);
     } finally {
       setSaving(false);
     }
@@ -190,17 +195,17 @@ const ProductsPage = () => {
         const result = await productApi.deleteProduct(productId);
         await refreshCatalog(); // Refresh the product list and its stock
         await fetchInventoryOverview(); // Refresh inventory overview
-        alert(result.message || 'Product deleted successfully!');
+        notify(result.message || 'Product deleted successfully!');
       } catch (error) {
         console.error('Error deleting product:', error);
         
         // Provide more specific error messages
         if (error.message.includes('sales history')) {
-          alert('Cannot delete this product because it has sales history. Consider marking it as inactive instead.');
+          notify('Cannot delete this product because it has sales history. Consider marking it as inactive instead.');
         } else if (error.message.includes('existing references')) {
-          alert('Cannot delete this product due to existing references. Please contact support if you need to remove this product.');
+          notify('Cannot delete this product due to existing references. Please contact support if you need to remove this product.');
         } else {
-          alert(`Error deleting product: ${error.message}`);
+          notify(`Error deleting product: ${error.message}`);
         }
       } finally {
         setLoading(false);
@@ -336,14 +341,50 @@ const ProductsPage = () => {
   }
 
   return (
-    <div className="space-y-6 p-4 sm:p-6">
+    <div className="space-y-6 p-4 sm:p-6 max-md:p-0">
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Product Catalog</h1>
-          <p className="text-gray-600">Manage your product information and pricing</p>
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 max-md:hidden">Product Catalog</h1>
+          <p className="text-gray-600 max-md:hidden">Manage your product information and pricing</p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        {/* On a phone the file tools move behind "⋯"; pairing a phone to scan is for a computer. */}
+        {phone && (
+          <div className="flex gap-2">
+            <button onClick={() => { setAddedName(''); setShowAddModal(true); }} className="btn btn-primary flex-1 rounded-lg">
+              <Plus className="w-4 h-4" strokeWidth={1.5} />
+              Add product
+            </button>
+            <button onClick={() => setToolsOpen(true)} className="btn btn-secondary rounded-lg" aria-label="Import and export">
+              <MoreHorizontal className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+        <Modal open={phone && toolsOpen} onClose={() => setToolsOpen(false)} title="Products">
+          <div className="space-y-2">
+            {[
+              ['Export to a spreadsheet', Download, handleExport],
+              ['Import from a spreadsheet', Upload, () => setShowImportModal(true)],
+              !zraOff && [`Register with ZRA (${pendingRegistrationCount} waiting)`, Satellite, () => setShowBulkRegisterModal(true)],
+            ]
+              .filter(Boolean)
+              .map(([label, Icon, run]) => (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => {
+                    setToolsOpen(false);
+                    run();
+                  }}
+                  className="btn btn-secondary w-full !justify-start rounded-lg"
+                >
+                  <Icon className="w-4 h-4" strokeWidth={1.5} />
+                  {label}
+                </button>
+              ))}
+          </div>
+        </Modal>
+        <div className="flex flex-wrap gap-2 max-md:hidden">
           <button onClick={handleExport} className="btn btn-secondary">
             <Download className="w-4 h-4" strokeWidth={1.5} />
             Export
@@ -384,8 +425,13 @@ const ProductsPage = () => {
         />
       )}
 
-      {/* Stats Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* Stats Cards: one line on a phone, so the list starts near the top */}
+      {phone && (
+        <p className="!mt-3 text-xs text-gray-500">
+          {products.length} products · {products.filter((p) => getInventoryInfoForProduct(p.id).lowStockAlert).length} low on stock
+        </p>
+      )}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 max-md:hidden">
         <StatCard title="Total Products" value={products.length} icon={Package} mono />
         <StatCard
           title="Active Products"
@@ -405,8 +451,8 @@ const ProductsPage = () => {
       </div>
 
       {/* Filters and Search */}
-      <div className="panel">
-        <div className="panel-body flex flex-col md:flex-row gap-3 items-center">
+      <div className="panel max-md:!mt-2 max-md:border-0 max-md:bg-transparent max-md:shadow-none">
+        <div className="panel-body flex flex-col md:flex-row gap-3 items-center max-md:flex-row max-md:gap-2 max-md:p-0">
           <div className="relative flex-1 w-full">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
             <input
@@ -420,7 +466,7 @@ const ProductsPage = () => {
           <select
             value={filterBy}
             onChange={(e) => setFilterBy(e.target.value)}
-            className="input-sys w-auto"
+            className="input-sys w-auto max-md:w-36 max-md:shrink-0"
           >
             <option value="all">All Products</option>
             <option value="active">Active Only</option>

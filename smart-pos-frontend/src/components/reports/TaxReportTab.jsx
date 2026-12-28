@@ -1,3 +1,4 @@
+import { notify } from '../../lib/notify';
 import React from 'react';
 import { fetchTaxReport, downloadTaxReportCsv } from '../../api/reportsApi';
 import { money, StatTiles, ReportFilterBar, ReportTable, ReportStates, useReportTab } from './ReportShared';
@@ -11,7 +12,7 @@ const TaxReportTab = () => {
     try {
       await downloadTaxReportCsv(range);
     } catch (err) {
-      alert(`Export failed: ${err.message}`);
+      notify(`Export failed: ${err.message}`);
     } finally {
       setExporting(false);
     }

@@ -1,5 +1,6 @@
 import React from 'react';
 import { PIN_ELIGIBLE_ROLES } from '../../services/userService';
+import { cardTable } from '../../lib/cardTable';
 
 const roleColors = {
   ADMIN: 'bg-purple-100 text-purple-700',
@@ -25,7 +26,7 @@ const UsersTable = ({ users, currentUserId, onEdit, onResetPassword, onSetPin, o
 
   return (
     <div className="bg-white rounded-lg shadow overflow-x-auto">
-      <table className="min-w-full divide-y divide-gray-200">
+      <table ref={cardTable} className="phone-cards min-w-full divide-y divide-gray-200">
         <thead className="bg-gray-50">
           <tr>
             {['Name', 'Email', 'Role', 'Status', 'Last Sign-in'].map((h) => (

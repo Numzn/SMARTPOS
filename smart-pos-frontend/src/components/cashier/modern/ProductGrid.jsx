@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Search, Package, AlertCircle, ChevronDown, Check, Filter } from 'lucide-react';
+import { Search, Package, AlertCircle, ChevronDown, Check, Filter, Plus, SlidersHorizontal } from 'lucide-react';
+import Modal from '../../ui/Modal';
 import { getCashierStockStatus, isProductLowStock, isProductRegisteredForSale } from '../../../utils/productUtils';
 
 const AVAILABILITY_VIEWS = [
@@ -55,7 +56,9 @@ const ProductGrid = ({
   categories = [],
   onAddToCart,
   isLoading = false,
-  usingMockData = false
+  usingMockData = false,
+  phone = false,
+  quantities,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
@@ -77,6 +80,7 @@ const ProductGrid = ({
   // sidesteps that whole class of bug rather than working around it.
   const [scrolled, setScrolled] = useState(false);
   const scrollRef = useRef(null);
+  const [optionsOpen, setOptionsOpen] = useState(false);
 
   const handleScroll = () => {
     setScrolled((scrollRef.current?.scrollTop || 0) > 0);
@@ -149,6 +153,148 @@ const ProductGrid = ({
   }
 
   const availabilityLabel = AVAILABILITY_VIEWS.find((v) => v.id === availabilityView)?.label;
+
+  if (phone) {
+    const chip = (name, label) => (
+      <button
+        key={name}
+        type="button"
+        onClick={() => setSelectedCategory(name)}
+        aria-pressed={selectedCategory === name}
+        className={`shrink-0 rounded-full border px-4 py-1.5 text-sm ${
+          selectedCategory === name ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-300 bg-white text-gray-700'
+        }`}
+      >
+        {label}
+      </button>
+    );
+    const optionsChanged = availabilityView !== 'inStock' || sortBy !== 'name';
+
+    return (
+      <div>
+        <div className="sticky top-0 z-10 space-y-2 border-b border-surface-border bg-white px-4 py-2">
+          <div className="flex gap-2">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+              <input
+                type="search"
+                enterKeyHint="search"
+                placeholder="Search products or SKU"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="input-sys rounded-lg bg-gray-50 pl-9"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setOptionsOpen(true)}
+              aria-label="Show and sort"
+              className="relative flex w-11 shrink-0 items-center justify-center rounded-lg border border-surface-border"
+            >
+              <SlidersHorizontal className="h-4 w-4 text-gray-600" />
+              {optionsChanged && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-surface-accent" />}
+            </button>
+          </div>
+          {categories.length > 1 && (
+            <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none]">
+              {chip('all', 'All')}
+              {categories.map((category) => chip(category.name, category.name))}
+            </div>
+          )}
+          {usingMockData && (
+            <span className="status-pill border-amber-200 bg-amber-50 text-amber-800">
+              <AlertCircle className="h-3 w-3" /> Demo data
+            </span>
+          )}
+        </div>
+
+        <ul className="divide-y divide-gray-100 bg-white">
+          {sortedProducts.map((product) => {
+            const registered = isProductRegisteredForSale(product);
+            const canAdd = product.stock > 0 && registered;
+            const inCart = quantities?.get(product.id);
+            return (
+              <li key={product.id}>
+                <button
+                  type="button"
+                  disabled={!canAdd}
+                  onClick={() => {
+                    navigator.vibrate?.(10);
+                    onAddToCart(product);
+                  }}
+                  className="flex w-full select-none items-center gap-3 px-4 py-3 text-left active:bg-blue-50 disabled:opacity-60"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="line-clamp-2 text-[15px] font-medium text-gray-900">{product.name}</span>
+                    <span
+                      className={`block text-xs ${
+                        !canAdd ? 'text-red-600' : isProductLowStock(product) ? 'text-orange-600' : 'text-gray-500'
+                      }`}
+                    >
+                      {!registered ? 'Not registered with ZRA' : product.stock > 0 ? `${product.stock} in stock` : 'Out of stock'}
+                    </span>
+                  </span>
+                  <span className="whitespace-nowrap text-[15px] font-semibold text-gray-900">
+                    {formatCurrency(product.price)}
+                  </span>
+                  <span
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${
+                      inCart ? 'bg-blue-600 text-white' : 'border border-gray-300 text-gray-700'
+                    }`}
+                  >
+                    {inCart ? (
+                      <span aria-label={`${inCart} in cart`}>{inCart}</span>
+                    ) : (
+                      <Plus className="h-4 w-4" aria-hidden="true" />
+                    )}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+
+        {sortedProducts.length === 0 && (
+          <p className="px-4 py-10 text-center text-sm text-gray-500">No products match.</p>
+        )}
+        {hiddenByAvailability > 0 && (
+          <button
+            type="button"
+            onClick={() => setAvailabilityView('all')}
+            className="w-full py-4 text-center text-sm text-surface-accent"
+          >
+            Show {hiddenByAvailability} more {availabilityView === 'inStock' ? 'out of stock' : 'in stock'}
+          </button>
+        )}
+
+        <Modal open={optionsOpen} onClose={() => setOptionsOpen(false)} title="Show and sort">
+          {[
+            ['Show', AVAILABILITY_VIEWS, availabilityView, setAvailabilityView],
+            ['Sort by', [{ id: 'name', label: 'Name' }, { id: 'price', label: 'Price' }, { id: 'stock', label: 'Stock' }], sortBy, setSortBy],
+          ].map(([heading, options, value, set]) => (
+            <div key={heading} className="mb-4">
+              <p className="label-sys">{heading}</p>
+              <div className="flex flex-wrap gap-2">
+                {options.map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    onClick={() => set(option.id)}
+                    aria-pressed={value === option.id}
+                    className={`rounded-full border px-4 py-2 text-sm ${
+                      value === option.id ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-300 text-gray-700'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </Modal>
+      </div>
+    );
+  }
 
   // No card chrome (border/shadow/header bar) — this fills the pane between
   // the top bar and the cart as one continuous surface, the same way a
@@ -293,11 +439,11 @@ const ProductGrid = ({
                       {product.name}
                     </h4>
 
-                    <div className="flex items-center justify-between">
-                      <span className="text-lg font-semibold text-gray-900">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                      <span className="text-lg font-semibold text-gray-900 whitespace-nowrap">
                         {formatCurrency(product.price)}
                       </span>
-                      <span className="text-xs text-gray-500">
+                      <span className="text-xs text-gray-500 truncate max-w-full">
                         SKU: {product.sku}
                       </span>
                     </div>

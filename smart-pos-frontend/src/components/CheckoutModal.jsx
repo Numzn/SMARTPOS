@@ -18,7 +18,9 @@ import { routeReceiptPrint } from '../lib/printReceipt';
 import { ReceiptRenderer } from '@smartpos/receipt-engine/react';
 import { useAuth } from '../contexts/AuthContext';
 import { getConnectivity } from '../lib/connectivity';
-import { calculateCartTotals, formatZmw } from '../utils/cartTotals';
+import { calculateCartTotals, formatZmw, quickCashAmounts } from '../utils/cartTotals';
+import { isPhoneScreen, useIsPhone } from '../hooks/useMediaQuery';
+import { useBackToClose } from '../hooks/useBackToClose';
 import { customerApi } from '../services/customerService';
 import SupervisorApprovalModal from './cashier/modern/SupervisorApprovalModal';
 
@@ -77,6 +79,9 @@ const CheckoutModal = ({
   const [discountApprovalNeeded, setDiscountApprovalNeeded] = useState(false);
   const [discountApprovalId, setDiscountApprovalId] = useState(null);
 
+  // On a phone the optional customer fields stay folded until asked for.
+  const phone = useIsPhone();
+  const [customerOpen, setCustomerOpen] = useState(false);
   const detailRef = useRef(null);
   // The very first print of a completed sale is the original tax invoice, not
   // a reprint — only the printer button's second-and-later click for the same
@@ -120,11 +125,13 @@ const CheckoutModal = ({
     return () => window.removeEventListener('keydown', handler);
   }, [step, onClose]);
 
-  // Auto-focus first input on details step
+  // Auto-focus first input on details step. Not for cash on a phone: the keyboard
+  // would cover the quick amounts.
   useEffect(() => {
-    if (step === STEP.DETAILS && detailRef.current) {
+    if (step === STEP.DETAILS && detailRef.current && !(isPhoneScreen() && paymentMethod === 'cash')) {
       detailRef.current.focus();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
 
   // Debounced customer search — only queries while the picker is open and
@@ -381,6 +388,14 @@ const CheckoutModal = ({
     submitSale(approvalId);
   };
 
+  // The phone's back button goes back a step, never out of a payment in progress.
+  useBackToClose(true, () => {
+    if (submitting) return;
+    if (step === STEP.RECEIPT) handleComplete();
+    else if (step === STEP.METHOD) onClose?.();
+    else goBack();
+  });
+
   const renderStepDots = () => (
     <div className="flex items-center gap-1.5">
       {[STEP.METHOD, STEP.DETAILS, STEP.CONFIRM].map((s) => (
@@ -395,8 +410,8 @@ const CheckoutModal = ({
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="w-full max-w-2xl panel bg-white overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 max-md:p-0">
+      <div className="w-full max-w-2xl panel bg-white overflow-hidden max-md:flex max-md:h-full max-md:max-w-none max-md:flex-col max-md:rounded-none max-md:border-0 max-md:pt-[env(safe-area-inset-top)]">
         {/* Header */}
         <div className="panel-header flex items-center justify-between">
           <div>
@@ -414,7 +429,8 @@ const CheckoutModal = ({
             {step !== STEP.RECEIPT && renderStepDots()}
             <button
               type="button"
-              onClick={onClose}
+              // After the sale, closing has to clear the sold cart, the same as "New sale".
+              onClick={step === STEP.RECEIPT ? handleComplete : onClose}
               className="btn-ghost p-1.5"
               disabled={submitting}
               aria-label="Close"
@@ -424,7 +440,7 @@ const CheckoutModal = ({
           </div>
         </div>
 
-        <div className="panel-body space-y-4 max-h-[70vh] overflow-y-auto">
+        <div className="panel-body space-y-4 max-h-[70vh] overflow-y-auto max-md:max-h-none max-md:flex-1">
           {error && (
             <div className="flex items-start gap-2 border border-red-200 bg-red-50 text-red-800 text-xs p-2 rounded">
               <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
@@ -468,7 +484,7 @@ const CheckoutModal = ({
                         <div className="flex-1">
                           <div className="flex items-center gap-2">
                             <span className="text-sm font-medium text-gray-900">{m.label}</span>
-                            <kbd className="text-[10px] font-mono px-1.5 py-0.5 border border-surface-border rounded text-gray-500">
+                            <kbd className="text-[10px] font-mono px-1.5 py-0.5 border border-surface-border rounded text-gray-500 max-md:hidden">
                               {m.shortcut}
                             </kbd>
                           </div>
@@ -480,6 +496,15 @@ const CheckoutModal = ({
                 </div>
               </div>
 
+              {phone && !customerOpen && !customerId && !customerInfo.name && !customerInfo.phone && !customerInfo.tpin ? (
+                <button
+                  type="button"
+                  onClick={() => setCustomerOpen(true)}
+                  className="w-full rounded-lg border border-dashed border-gray-300 py-3 text-sm text-gray-700"
+                >
+                  + Add customer (optional)
+                </button>
+              ) : (
               <div>
                 <div className="label-sys">Customer (optional)</div>
                 <div className="relative mb-2">
@@ -555,13 +580,20 @@ const CheckoutModal = ({
                   className="input-sys mt-2 font-mono text-xs"
                 />
               </div>
+              )}
             </div>
           )}
 
           {/* STEP 2 — DETAILS */}
           {step === STEP.DETAILS && (
             <div className="space-y-4">
-              <div className="text-xs text-gray-500">
+              {phone && (
+                <div className="rounded-xl bg-gray-50 py-4 text-center">
+                  <p className="text-xs uppercase tracking-wide text-gray-500">Amount due</p>
+                  <p className="text-3xl font-semibold text-gray-900">{formatCurrency(totals.total)}</p>
+                </div>
+              )}
+              <div className="text-xs text-gray-500 max-md:hidden">
                 Paying by <span className="font-medium text-gray-700">
                   {PAYMENT_METHODS.find((m) => m.id === paymentMethod)?.label}
                 </span>
@@ -573,8 +605,23 @@ const CheckoutModal = ({
                 <div className="space-y-3">
                   <div>
                     <label className="label-sys" htmlFor="checkoutmodal-f1">Cash received</label>
+                    {phone && (
+                      <div className="mb-2 grid grid-cols-4 gap-2">
+                        {quickCashAmounts(totals.total).map((amount, index) => (
+                          <button
+                            key={amount}
+                            type="button"
+                            onClick={() => setCashReceived(amount.toFixed(2))}
+                            className="rounded-lg border border-gray-300 py-3 text-sm font-medium text-gray-800"
+                          >
+                            {index === 0 ? 'Exact' : `K${amount}`}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <input id="checkoutmodal-f1"
                       ref={detailRef}
+                      inputMode="decimal"
                       type="number"
                       step="0.01"
                       min="0"
@@ -584,7 +631,7 @@ const CheckoutModal = ({
                       className="input-sys font-mono"
                     />
                   </div>
-                  <div className="flex justify-between text-sm border-t border-surface-border pt-3">
+                  <div className="flex justify-between text-sm border-t border-surface-border pt-3 max-md:text-lg">
                     <span className="text-gray-600">Change due</span>
                     <span
                       className={`font-mono font-medium ${
@@ -740,8 +787,13 @@ const CheckoutModal = ({
                 <div className="text-sm font-semibold text-gray-900">
                   {formatCurrency(totals.total)} captured
                 </div>
+                {phone && paymentMethod === 'cash' && change > 0 && (
+                  <div className="mt-2 text-3xl font-semibold text-emerald-700">
+                    Change {formatCurrency(change)}
+                  </div>
+                )}
                 {saleId && (
-                  <div className="text-[11px] text-gray-500 mt-0.5">
+                  <div className="text-[11px] text-gray-500 mt-0.5 max-md:hidden">
                     Sale <span className="font-mono">{saleId}</span>
                   </div>
                 )}
@@ -753,7 +805,7 @@ const CheckoutModal = ({
 
               {receiptVm && (
                 <div>
-                  <div className="flex justify-center gap-2 mb-2">
+                  <div className="flex justify-center gap-2 mb-2 max-md:hidden">
                     <button
                       type="button"
                       onClick={() => setReceiptFormat('thermal')}
@@ -798,7 +850,7 @@ const CheckoutModal = ({
         </div>
 
         {/* Footer actions */}
-        <div className="px-4 py-3 border-t border-surface-border flex items-center justify-between gap-2">
+        <div className="px-4 py-3 border-t border-surface-border flex items-center justify-between gap-2 max-md:pb-[max(0.75rem,env(safe-area-inset-bottom))] max-md:[&>button]:flex-1 max-md:[&>button:last-child]:flex-[2] max-md:[&>button]:rounded-lg max-md:[&>button]:py-3 max-md:[&>button]:text-base">
           {step === STEP.RECEIPT ? (
             <>
               <button

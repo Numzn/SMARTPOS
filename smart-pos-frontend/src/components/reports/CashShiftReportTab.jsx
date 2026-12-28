@@ -1,3 +1,4 @@
+import { notify } from '../../lib/notify';
 import React from 'react';
 import { fetchShiftHistoryReport, downloadShiftHistoryCsv } from '../../api/reportsApi';
 import {
@@ -26,7 +27,7 @@ const CashShiftReportTab = () => {
     try {
       await downloadShiftHistoryCsv(params);
     } catch (err) {
-      alert(`Export failed: ${err.message}`);
+      notify(`Export failed: ${err.message}`);
     } finally {
       setExporting(false);
     }

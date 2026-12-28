@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { shiftApi } from '../../services/shiftService';
 import { exportShiftJournalPdf, exportShiftJournalCsv } from '../../lib/shiftPdf';
+import { useBackToClose } from '../../hooks/useBackToClose';
 
 const money = (n) => `K${Number(n || 0).toFixed(2)}`;
 
@@ -35,6 +36,7 @@ const TYPE_FILTERS = [
  * "View Transactions" on either the X or Z report.
  */
 const ShiftTransactionJournal = ({ shiftId, onClose }) => {
+  useBackToClose(true, onClose);
   const [journal, setJournal] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);

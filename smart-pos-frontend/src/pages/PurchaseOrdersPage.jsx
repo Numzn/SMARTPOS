@@ -1,3 +1,4 @@
+import { notify } from '../lib/notify';
 import React, { useState, useEffect, useCallback } from 'react';
 import PurchaseOrderModal, { EMPTY_PO } from '../components/purchasing/PurchaseOrderModal';
 import PurchaseOrdersTable from '../components/purchasing/PurchaseOrdersTable';
@@ -99,7 +100,7 @@ const PurchaseOrdersPage = () => {
       setPoData(EMPTY_PO);
       await refreshOrders();
     } catch (error) {
-      alert(`Error creating purchase order: ${error.message}`);
+      notify(`Error creating purchase order: ${error.message}`);
     } finally {
       setSaving(false);
     }
@@ -115,7 +116,7 @@ const PurchaseOrdersPage = () => {
       const poList = await refreshOrders();
       setDetailPo(poList.find((po) => po.id === detailPo.id) || null);
     } catch (error) {
-      alert(`Error updating purchase order: ${error.message}`);
+      notify(`Error updating purchase order: ${error.message}`);
     } finally {
       setSaving(false);
     }
@@ -153,7 +154,7 @@ const PurchaseOrdersPage = () => {
       setDetailPo(updated.purchaseOrder || updated);
       await refreshOrders();
     } catch (error) {
-      alert(`Error sending purchase order: ${error.message}`);
+      notify(`Error sending purchase order: ${error.message}`);
     } finally {
       setActionLoading(false);
     }
@@ -167,7 +168,7 @@ const PurchaseOrdersPage = () => {
       setDetailPo(updated.purchaseOrder || updated);
       await refreshOrders();
     } catch (error) {
-      alert(`Error cancelling purchase order: ${error.message}`);
+      notify(`Error cancelling purchase order: ${error.message}`);
     } finally {
       setActionLoading(false);
     }
@@ -175,7 +176,7 @@ const PurchaseOrdersPage = () => {
 
   const handleReceiveSubmit = async (items) => {
     if (!items.length) {
-      alert('Enter a quantity greater than zero for at least one line.');
+      notify('Enter a quantity greater than zero for at least one line.');
       return;
     }
     setActionLoading(true);
@@ -186,7 +187,7 @@ const PurchaseOrdersPage = () => {
       await refreshOrders();
       await refreshGrns();
     } catch (error) {
-      alert(`Error receiving stock: ${error.message}`);
+      notify(`Error receiving stock: ${error.message}`);
     } finally {
       setActionLoading(false);
     }
@@ -219,7 +220,7 @@ const PurchaseOrdersPage = () => {
       setReturnData(EMPTY_RETURN);
       await refreshReturns();
     } catch (error) {
-      alert(`Error recording supplier return: ${error.message}`);
+      notify(`Error recording supplier return: ${error.message}`);
     } finally {
       setSaving(false);
     }
@@ -234,11 +235,11 @@ const PurchaseOrdersPage = () => {
   }
 
   return (
-    <div className="space-y-6 p-4 sm:p-6">
+    <div className="space-y-6 p-4 sm:p-6 max-md:p-0">
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Purchasing</h1>
-          <p className="text-gray-600">Purchase orders, deliveries, and supplier returns</p>
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 max-md:hidden">Purchasing</h1>
+          <p className="text-gray-600 max-md:hidden">Purchase orders, deliveries, and supplier returns</p>
         </div>
         {activeTab === 'orders' && (
           <button

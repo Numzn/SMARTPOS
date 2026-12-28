@@ -189,9 +189,9 @@ export default function DevicesPage() {
           : 'Unknown';
 
   return (
-    <div className="p-6 max-w-4xl">
-      <h1 className="text-2xl font-bold text-gray-900 mb-1">Devices</h1>
-      <p className="text-sm text-gray-500 mb-6">
+    <div className="p-6 max-w-4xl max-md:p-0">
+      <h1 className="text-2xl font-bold text-gray-900 mb-1 max-md:hidden">Devices</h1>
+      <p className="text-sm text-gray-500 mb-6 max-md:hidden">
         Hardware status across the till — what&apos;s connected, what&apos;s manual, and what
         hasn&apos;t been built yet.
       </p>

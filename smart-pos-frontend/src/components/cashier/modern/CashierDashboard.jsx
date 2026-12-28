@@ -1,8 +1,11 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { useOutletContext, useNavigate } from 'react-router-dom';
+import { useOutletContext, useNavigate, useSearchParams } from 'react-router-dom';
 import CashierTopBar from './CashierTopBar';
 import ProductGrid from './ProductGrid';
+import PhoneBasketBar from './PhoneBasketBar';
 import CartSection from './CartSection';
+import Modal from '../../ui/Modal';
+import { useIsPhone } from '../../../hooks/useMediaQuery';
 import CheckoutModal from '../../CheckoutModal';
 import SupervisorApprovalModal from './SupervisorApprovalModal';
 import HandoverModal from './HandoverModal';
@@ -36,6 +39,8 @@ import { useScanPipeline } from '../../../hooks/useScanPipeline';
 import { useBarcodeScanner } from '../../../hooks/useBarcodeScanner';
 import { buildBarcodeIndex, normalizeBarcode } from '../../../lib/barcodeIndex';
 import * as scanJournal from '../../../lib/scanJournal';
+
+const TILL_TABS = ['quickshop', 'forecourt', 'drafts', 'recent', 'tools'];
 
 const tillSessionStorageKey = (userId) => `smartpos:tillSession:${userId}`;
 const localTxnStorageKey = (userId) => `smartpos:localTxn:${userId}`;
@@ -77,7 +82,12 @@ const CashierDashboard = () => {
   const [recentTransactions, setRecentTransactions] = useState(null);
   const [recentLoading, setRecentLoading] = useState(false);
   const [recentError, setRecentError] = useState('');
-  const [activeTab, setActiveTab] = useState('quickshop');
+  // Which till screen is showing lives in the address, so the phone's bottom tabs can point at it.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = TILL_TABS.includes(searchParams.get('tab')) ? searchParams.get('tab') : 'quickshop';
+  const setActiveTab = (tab) => setSearchParams(tab === 'quickshop' ? {} : { tab }, { replace: true });
+  const phone = useIsPhone();
+  const [cartOpen, setCartOpen] = useState(false);
   const [showCheckout, setShowCheckout] = useState(false);
   const [usingMockData, setUsingMockData] = useState(false);
 
@@ -301,6 +311,7 @@ const CashierDashboard = () => {
   );
 
   const barcodeIndex = useMemo(() => buildBarcodeIndex(products), [products]);
+  const cartQuantities = useMemo(() => new Map(cart.map((item) => [item.id, item.quantity])), [cart]);
 
   // Recovery — runs once per (user, mount). A crash/reload before this tab's
   // in-flight scans ever synced must not lose them: reload the durable
@@ -612,6 +623,9 @@ const CashierDashboard = () => {
     }
   };
 
+  const basketRef = useRef(null);
+  const basketEndRef = useRef(null);
+
   const handleCheckoutSuccess = () => {
     setShowCheckout(false);
     resetCartAfterSale();
@@ -624,9 +638,44 @@ const CashierDashboard = () => {
     setShowCheckout(false);
   };
 
+  const cartSection = (
+    <CartSection
+      cart={cart}
+      onUpdateQuantity={updateCartQuantity}
+      onRemoveItem={removeFromCart}
+      onClearCart={clearCart}
+      onCheckout={() => {
+        setCartOpen(false);
+        handleCheckout();
+      }}
+      onClose={phone ? () => setCartOpen(false) : undefined}
+      discountType={discountType}
+      discountValue={discountValue}
+      onDiscountTypeChange={setDiscountType}
+      onDiscountValueChange={setDiscountValue}
+      usingMockData={usingMockData}
+      getAvailableStock={getAvailableStock}
+      discountAllowed={usingMockData || discountAllowed}
+    />
+  );
+
   const renderTabContent = () => {
     switch (activeTab) {
       case 'quickshop':
+        // A phone shows the products alone; the cart is a sheet over them.
+        if (phone) {
+          return (
+            <ProductGrid
+              products={products}
+              categories={categories}
+              onAddToCart={addToCart}
+              isLoading={isLoading}
+              usingMockData={usingMockData}
+              quantities={cartQuantities}
+              phone
+            />
+          );
+        }
         // Below lg, this is a plain stacked column and <main> scrolls the
         // whole tab normally (mobile has no room for a fixed side panel).
         // At lg+, it becomes a fixed-height row: only the product grid
@@ -644,22 +693,17 @@ const CashierDashboard = () => {
                 usingMockData={usingMockData}
               />
             </div>
-            <div className="lg:w-[380px] lg:shrink-0 lg:h-full lg:min-h-0 lg:py-2 lg:pr-3">
-              <CartSection
-                cart={cart}
-                onUpdateQuantity={updateCartQuantity}
-                onRemoveItem={removeFromCart}
-                onClearCart={clearCart}
-                onCheckout={handleCheckout}
-                discountType={discountType}
-                discountValue={discountValue}
-                onDiscountTypeChange={setDiscountType}
-                onDiscountValueChange={setDiscountValue}
-                usingMockData={usingMockData}
-                getAvailableStock={getAvailableStock}
-                discountAllowed={usingMockData || discountAllowed}
-              />
+            <div ref={basketRef} className="lg:w-[380px] lg:shrink-0 lg:h-full lg:min-h-0 lg:py-2 lg:pr-3">
+              {cartSection}
+              <div ref={basketEndRef} />
             </div>
+            <PhoneBasketBar
+              className="lg:hidden sticky -bottom-4 z-20 -mx-4 -mt-2"
+              endRef={basketEndRef}
+              totals={cartTotals}
+              onViewCart={() => basketRef.current?.scrollIntoView({ behavior: 'smooth' })}
+              onCheckout={handleCheckout}
+            />
           </div>
         );
 
@@ -688,8 +732,8 @@ const CashierDashboard = () => {
           SAFE_DROP: 'Safe Drop',
         };
         return (
-          <div className="bg-white rounded-xl border shadow-sm p-6">
-            <h3 className="text-lg font-medium text-gray-900 mb-1">Recent Transactions</h3>
+          <div className="bg-white rounded-xl border shadow-sm p-6 max-md:p-4">
+            <h3 className="text-lg font-medium text-gray-900 mb-1 max-md:hidden">Recent Transactions</h3>
             <p className="text-sm text-gray-500 mb-5">
               Your last 20 transactions on this shift — for the full history, see Sales.
             </p>
@@ -707,7 +751,7 @@ const CashierDashboard = () => {
                 No transactions on this shift yet.
               </div>
             ) : (
-              <div className="divide-y divide-gray-100 -mx-6">
+              <div className="divide-y divide-gray-100 -mx-6 max-md:-mx-4">
                 {recentTransactions.map((t) => (
                   <div key={t.id} className="px-6 py-3 flex items-center justify-between gap-3">
                     <div className="min-w-0">
@@ -736,8 +780,8 @@ const CashierDashboard = () => {
 
       case 'tools':
         return (
-          <div className="bg-white rounded-xl border shadow-sm p-6">
-            <h3 className="text-lg font-medium text-gray-900 mb-1">Shift & Cash</h3>
+          <div className="bg-white rounded-xl border shadow-sm p-6 max-md:p-4">
+            <h3 className="text-lg font-medium text-gray-900 mb-1 max-md:hidden">Shift & Cash</h3>
             <p className="text-sm text-gray-500 mb-5">
               Cash movements and ending your shift — this is the canonical place for these actions.
             </p>
@@ -754,7 +798,7 @@ const CashierDashboard = () => {
               </div>
             ) : (
               <>
-                <div className="flex items-center gap-2 mb-4">
+                <div className="flex flex-wrap items-center gap-2 mb-4">
                   <span className="px-2 py-0.5 rounded text-xs bg-green-100 text-green-700">OPEN</span>
                   <span className="text-sm text-gray-600">
                     {endShiftFlow.shift.shiftNumber || endShiftFlow.shift.id}
@@ -770,7 +814,7 @@ const CashierDashboard = () => {
                     </span>
                   )}
                 </div>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-2 max-md:grid max-md:grid-cols-2 max-md:[&>button]:min-h-[3.5rem]">
                   <button
                     onClick={() => setMovementType('CASH_IN')}
                     className="px-4 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50"
@@ -812,7 +856,7 @@ const CashierDashboard = () => {
                   <button
                     onClick={endShiftFlow.requestEndShift}
                     disabled={endShiftFlow.ending}
-                    className="px-4 py-2 bg-amber-600 text-white rounded-md text-sm font-medium hover:bg-amber-700 disabled:opacity-50"
+                    className="max-md:col-span-2 px-4 py-2 bg-amber-600 text-white rounded-md text-sm font-medium hover:bg-amber-700 disabled:opacity-50"
                   >
                     {endShiftFlow.ending ? 'Ending…' : 'End Shift'}
                   </button>
@@ -861,6 +905,9 @@ const CashierDashboard = () => {
         zraStatus={zraStatus}
         online={online}
         onLock={user?.pinOnly ? lock : undefined}
+        phone={phone}
+        subtitle={[registerInit.till?.registerName, registerInit.till?.name].filter(Boolean).join(' · ')}
+        showSegments={user?.role !== 'CASHIER'}
       />
 
       {isInitializing ? (
@@ -917,12 +964,20 @@ const CashierDashboard = () => {
           )}
 
           <main
-            className={`flex-1 p-4 overflow-auto ${activeTab === 'quickshop' ? 'lg:overflow-hidden lg:p-0' : ''}`}
+            className={`flex-1 p-4 overflow-auto ${activeTab === 'quickshop' ? 'max-md:p-0 lg:overflow-hidden lg:p-0' : ''}`}
           >
             {renderTabContent()}
           </main>
+          {phone && activeTab === 'quickshop' && (
+            <PhoneBasketBar totals={cartTotals} onViewCart={() => setCartOpen(true)} onCheckout={handleCheckout} />
+          )}
         </>
       )}
+
+      {/* Before the approval dialog below, which has to open on top of it. */}
+      <Modal open={phone && cartOpen && cart.length > 0} onClose={() => setCartOpen(false)} flush label="Cart">
+        {cartSection}
+      </Modal>
 
       <HandoverModal
         open={handoverModalOpen}

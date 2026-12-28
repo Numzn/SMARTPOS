@@ -73,7 +73,7 @@ const ReceiveAgainstPoModal = ({ show, onClose, po, loading, onSubmit }) => {
                     <td className="py-2 text-right">{remaining}</td>
                     <td className="py-2 text-right">
                       <input
-                        type="number"
+                        type="number" inputMode="decimal"
                         min="0"
                         max={remaining}
                         value={quantities[item.id] ?? 0}

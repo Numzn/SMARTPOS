@@ -1,4 +1,5 @@
 import React from 'react';
+import { cardTable } from '../../lib/cardTable';
 
 const GoodsReceivedNotesTable = ({ goodsReceivedNotes }) => {
   if (!goodsReceivedNotes.length) {
@@ -12,7 +13,7 @@ const GoodsReceivedNotesTable = ({ goodsReceivedNotes }) => {
 
   return (
     <div className="bg-white rounded-lg shadow overflow-x-auto">
-      <table className="min-w-full divide-y divide-gray-200">
+      <table ref={cardTable} className="phone-cards min-w-full divide-y divide-gray-200">
         <thead className="bg-gray-50">
           <tr>
             <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">GRN Number</th>

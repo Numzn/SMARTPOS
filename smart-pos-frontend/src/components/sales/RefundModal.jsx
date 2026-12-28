@@ -1,3 +1,4 @@
+import { SHEET_OVERLAY, SHEET_PANEL } from '../ui/Modal';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useDialog } from '../../hooks/useDialog';
 import { X, RotateCcw, Receipt } from 'lucide-react';
@@ -147,14 +148,14 @@ const RefundModal = ({ sale, onClose, onSuccess }) => {
   const dialogRef = useDialog(true, onClose);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
+    <div className={`fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 ${SHEET_OVERLAY}`}>
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Credit note / refund"
         tabIndex={-1}
-        className="bg-white rounded-lg shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col focus:outline-none"
+        className={`bg-white rounded-lg shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col focus:outline-none ${SHEET_PANEL}`}
       >
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
           <div>
@@ -248,7 +249,7 @@ const RefundModal = ({ sale, onClose, onSuccess }) => {
                         </div>
                         {remaining > 0 ? (
                           <input
-                            type="number"
+                            type="number" inputMode="decimal"
                             min={0}
                             max={remaining}
                             value={refundQty}

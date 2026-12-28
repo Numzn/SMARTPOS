@@ -89,6 +89,8 @@
 .receipt-items th:nth-child(4),
 .receipt-items td:nth-child(4) {
   text-align: right;
+  white-space: nowrap;
+  padding-left: 6px;
 }
 
 .receipt-totals {

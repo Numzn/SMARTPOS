@@ -1,11 +1,14 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
-import { Menu, Search, Bell } from 'lucide-react';
+import { Menu, Search, Bell, ChevronLeft } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { usePermissions } from '../../hooks/usePermissions';
 import { useZraStatus } from '../../hooks/useZraStatus';
 import { DASHBOARD_ITEM, NAV_SECTIONS } from './navItems';
 import Sidebar from './Sidebar';
+import PhoneNav, { phoneTabs } from './PhoneNav';
+import PhoneToast from './PhoneToast';
+import { useIsPhone } from '../../hooks/useMediaQuery';
 import ConnectionBanner from './ConnectionBanner';
 import IdleLockGuard from '../auth/LockScreen';
 import MfaRequiredGate from '../auth/MfaRequiredGate';
@@ -40,6 +43,16 @@ const MainLayout = () => {
     .filter((section) => section.items.length > 0);
   const isCashierRoute = location.pathname === '/cashier';
 
+  // On a phone the app bar names the screen, and screens reached through "More" get a back arrow.
+  const phone = useIsPhone();
+  const allItems = [DASHBOARD_ITEM, ...visibleSections.flatMap((section) => section.items)];
+  const screenTitle =
+    location.pathname === '/account'
+      ? 'My account'
+      : allItems.find((item) => item.href === location.pathname)?.name || 'Smart POS';
+  const isTabScreen = phoneTabs(permissions.canAccess, user).some((tab) => tab.to === location.pathname);
+  const goBack = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate('/'));
+
   useEffect(() => {
     setHeaderSearch('');
   }, [location.pathname]);
@@ -67,8 +80,9 @@ const MainLayout = () => {
   if (user?.security?.mfaSetupRequired) return <MfaRequiredGate />;
 
   return (
-    <div className="h-screen flex overflow-hidden bg-surface">
+    <div className="h-screen supports-[height:100dvh]:h-dvh flex overflow-hidden bg-surface pt-[env(safe-area-inset-top)]">
       <IdleLockGuard />
+      {!phone && (
       <aside
         className={`fixed inset-y-0 left-0 z-50 transform transition-transform lg:translate-x-0 lg:static lg:inset-auto ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
@@ -86,10 +100,23 @@ const MainLayout = () => {
           onLock={user?.pinOnly ? lock : undefined}
         />
       </aside>
+      )}
 
       <div className="flex-1 flex flex-col min-w-0">
         <ConnectionBanner />
-        {!isCashierRoute && (
+        {!isCashierRoute && phone && (
+          <header className="h-14 flex-shrink-0 bg-surface-raised border-b border-surface-border flex items-center gap-1 px-2">
+            {!isTabScreen && (
+              <button type="button" onClick={goBack} className="p-2.5 text-gray-700" aria-label="Back">
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+            )}
+            <h1 className={`truncate text-base font-semibold text-gray-900 ${isTabScreen ? 'pl-2' : ''}`}>
+              {screenTitle}
+            </h1>
+          </header>
+        )}
+        {!isCashierRoute && !phone && (
         <header className="h-12 flex-shrink-0 bg-surface-raised border-b border-surface-border flex items-center justify-between px-4">
           <div className="flex items-center gap-3 flex-1 min-w-0">
             <button
@@ -123,7 +150,7 @@ const MainLayout = () => {
 
         <main
           className={`flex-1 min-h-0 ${
-            isCashierRoute ? 'overflow-hidden p-0' : 'overflow-y-auto p-4'
+            isCashierRoute ? 'overflow-hidden p-0' : 'overflow-y-auto p-4 max-md:p-3'
           }`}
         >
           <Suspense fallback={<RouteFallback />}>
@@ -137,6 +164,17 @@ const MainLayout = () => {
             />
           </Suspense>
         </main>
+        {phone && (
+          <PhoneNav
+            canAccess={permissions.canAccess}
+            user={user}
+            sections={visibleSections}
+            zraStatus={zraStatus}
+            onLogout={handleLogout}
+            onLock={user?.pinOnly ? lock : undefined}
+          />
+        )}
+        <PhoneToast />
       </div>
 
       {sidebarOpen && (

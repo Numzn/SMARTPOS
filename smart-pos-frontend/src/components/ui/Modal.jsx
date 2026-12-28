@@ -8,8 +8,14 @@ const SIZES = {
   xl: 'max-w-3xl',
 };
 
-const FOCUSABLE =
-  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+// On a phone a dialog is a sheet rising from the bottom edge, full width.
+export const SHEET_OVERLAY = 'max-md:items-end max-md:p-0';
+export const SHEET_PANEL =
+  'max-md:max-w-none max-md:rounded-b-none max-md:rounded-t-2xl max-md:max-h-[92dvh] max-md:animate-sheet-up motion-reduce:animate-none';
+
+export const SheetHandle = () => (
+  <div aria-hidden="true" className="md:hidden mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-gray-300" />
+);
 
 /**
  * Accessible dialog primitive.
@@ -40,6 +46,9 @@ const Modal = ({
   children,
   footer,
   initialFocusRef,
+  // `flush`: the children lay out the whole panel themselves; `label` then names it.
+  flush = false,
+  label,
 }) => {
   const panelRef = useDialog(open, onClose);
   const titleId = useId();
@@ -53,7 +62,7 @@ const Modal = ({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${SHEET_OVERLAY}`}>
       {onClose ? (
         <button
           type="button"
@@ -70,13 +79,18 @@ const Modal = ({
         ref={panelRef}
         role="dialog"
         aria-modal="true"
+        aria-label={label}
         aria-labelledby={title ? titleId : undefined}
         aria-describedby={description ? descId : undefined}
         tabIndex={-1}
-        className={`relative bg-white rounded-lg shadow-xl w-full ${SIZES[size] || SIZES.md} max-h-[90vh] overflow-y-auto focus:outline-none`}
+        className={`relative bg-white rounded-lg shadow-xl w-full ${SIZES[size] || SIZES.md} max-h-[90vh] focus:outline-none ${SHEET_PANEL} ${
+          flush ? 'flex flex-col overflow-hidden h-[90vh] max-md:h-[92dvh]' : 'overflow-y-auto'
+        }`}
       >
-        {(title || onClose) && (
-          <div className="flex items-start justify-between gap-4 px-6 pt-6">
+        <SheetHandle />
+        {flush && children}
+        {!flush && (title || onClose) && (
+          <div className="flex items-start justify-between gap-4 px-6 pt-6 max-md:sticky max-md:top-0 max-md:z-10 max-md:bg-white max-md:px-4 max-md:pt-3 max-md:pb-2">
             <div>
               {title && (
                 <h2 id={titleId} className="text-lg font-semibold text-gray-900">
@@ -94,7 +108,7 @@ const Modal = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Close"
-                className="text-gray-400 hover:text-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 shrink-0"
+                className="text-gray-400 hover:text-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 shrink-0 max-md:-m-2 max-md:p-3"
               >
                 <span aria-hidden="true">✕</span>
               </button>
@@ -102,9 +116,13 @@ const Modal = ({
           </div>
         )}
 
-        <div className="px-6 py-4">{children}</div>
+        {!flush && <div className="px-6 py-4 max-md:px-4">{children}</div>}
 
-        {footer && <div className="px-6 pb-6 flex justify-end gap-2">{footer}</div>}
+        {!flush && footer && (
+          <div className="px-6 pb-6 flex justify-end gap-2 max-md:sticky max-md:bottom-0 max-md:flex-wrap max-md:border-t max-md:border-surface-border max-md:bg-white max-md:px-4 max-md:pt-3 max-md:pb-[max(1rem,env(safe-area-inset-bottom))] max-md:[&>button]:min-h-[44px] max-md:[&>button]:flex-1 max-md:[&>button]:whitespace-nowrap">
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );

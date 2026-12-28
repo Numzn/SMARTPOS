@@ -65,7 +65,7 @@ const AccountPage = () => {
   return (
     <div className="space-y-4 max-w-xl">
       <div>
-        <h1 className="text-lg font-semibold text-gray-900">My account</h1>
+        <h1 className="text-lg font-semibold text-gray-900 max-md:hidden">My account</h1>
         <p className="text-xs text-gray-500">{user?.email || user?.name}</p>
       </div>
       {user?.pinOnly ? (

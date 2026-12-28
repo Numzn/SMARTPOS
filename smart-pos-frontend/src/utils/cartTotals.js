@@ -47,3 +47,11 @@ export function formatZmw(amount) {
     minimumFractionDigits: 2,
   }).format(Number.isFinite(amount) ? amount : 0);
 }
+
+/** The amounts a customer is likely to hand over for this total, the exact one first. */
+export function quickCashAmounts(total) {
+  // Rounded up to the ngwee: rounding down would leave the sale short.
+  const exact = Math.ceil(total * 100 - 1e-6) / 100;
+  const rounded = [10, 50, 100, 200, 500].map((note) => Math.ceil(exact / note) * note);
+  return [...new Set([exact, ...rounded.filter((value) => value > exact)])].slice(0, 4);
+}

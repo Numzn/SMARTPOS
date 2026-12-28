@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronRight, CheckCircle2, XCircle } from 'lucide-react';
+import { cardTable } from '../../lib/cardTable';
 
 const RISK_BADGE = {
   LOW: 'bg-gray-100 text-gray-700',
@@ -77,7 +78,7 @@ const AuditLogTable = ({ entries, usersById }) => {
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full">
+      <table ref={cardTable} className="phone-cards w-full">
         <thead className="bg-gray-50">
           <tr>
             <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-6"></th>
@@ -110,7 +111,7 @@ const AuditLogTable = ({ entries, usersById }) => {
                     className="hover:bg-gray-50 cursor-pointer"
                     onClick={() => setExpandedId(isExpanded ? null : entry.id)}
                   >
-                    <td className="px-6 py-3 text-gray-400">
+                    <td className="px-6 py-3 text-gray-400 max-md:!hidden">
                       {isExpanded ? (
                         <ChevronDown className="w-3.5 h-3.5" strokeWidth={1.75} />
                       ) : (

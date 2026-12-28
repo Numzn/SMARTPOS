@@ -1,3 +1,4 @@
+import { notify } from '../lib/notify';
 import React, { useState, useEffect, useCallback } from 'react';
 import ReconcileModal from '../components/shifts/ReconcileModal';
 import AddAdjustmentModal from '../components/shifts/AddAdjustmentModal';
@@ -8,6 +9,7 @@ import ShiftTransactionJournal from '../components/shifts/ShiftTransactionJourna
 import SupervisorApprovalModal from '../components/cashier/modern/SupervisorApprovalModal';
 import { shiftApi } from '../services/shiftService';
 import { usePermissions } from '../hooks/usePermissions';
+import { useBackToClose } from '../hooks/useBackToClose';
 
 /**
  * Back-office monitoring and reconciliation — Active Tills, Pending
@@ -38,6 +40,7 @@ const CashRegisterPage = () => {
   const [closedReport, setClosedReport] = useState(null);
   // Shift whose transaction journal is open, if any.
   const [journalShiftId, setJournalShiftId] = useState(null);
+  useBackToClose(Boolean(historyReport), () => setHistoryReport(null));
 
   // Force-ending an OPEN shift on someone else's behalf (a supervisor
   // stepping in for a cashier who's gone, or bulk end-of-day cleanup) — the
@@ -87,7 +90,7 @@ const CashRegisterPage = () => {
       await fn();
       await Promise.all([loadPendingQueue(), loadActiveTills(), loadHistory()]);
     } catch (err) {
-      alert(`${failureMessage}: ${err?.data?.error || err.message}`);
+      notify(`${failureMessage}: ${err?.data?.error || err.message}`);
     } finally {
       setSaving(false);
     }
@@ -132,7 +135,7 @@ const CashRegisterPage = () => {
       const zReport = await shiftApi.fetchZReport(shift.id);
       setReconcileTarget({ shift, zReport });
     } catch (err) {
-      alert(`Error loading Z-report: ${err?.data?.error || err.message}`);
+      notify(`Error loading Z-report: ${err?.data?.error || err.message}`);
     }
   };
 
@@ -154,7 +157,7 @@ const CashRegisterPage = () => {
     try {
       setHistoryReport(await shiftApi.fetchShiftReport(shift.id));
     } catch (err) {
-      alert(`Error loading shift report: ${err?.data?.error || err.message}`);
+      notify(`Error loading shift report: ${err?.data?.error || err.message}`);
     }
   };
 
@@ -195,10 +198,10 @@ const CashRegisterPage = () => {
   const declaredAwaitingReview = pendingQueue.filter((s) => s.hasDeclaration);
 
   return (
-    <div className="space-y-6 p-4 sm:p-6">
+    <div className="space-y-6 p-4 sm:p-6 max-md:p-0">
       <div>
-        <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Cash Register</h1>
-        <p className="text-gray-600">Monitor active tills and reconcile shifts awaiting review</p>
+        <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 max-md:hidden">Cash Register</h1>
+        <p className="text-gray-600 max-md:hidden">Monitor active tills and reconcile shifts awaiting review</p>
       </div>
 
       {error && (
@@ -404,8 +407,8 @@ const CashRegisterPage = () => {
       />
 
       {historyReport && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-          <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto space-y-2">
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4 max-md:items-end max-md:p-0">
+          <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto space-y-2 max-md:max-h-[92dvh] max-md:rounded-t-2xl max-md:bg-surface max-md:p-2">
             <div className="flex justify-end gap-2">
               {canAdjust && historyReport.shift?.status === 'CLOSED' && historyReport.cash?.variance ? (
                 <button

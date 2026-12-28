@@ -154,7 +154,7 @@ const PurchaseOrderModal = ({
                     </td>
                     <td className="px-3 py-2">
                       <input
-                        type="number"
+                        type="number" inputMode="decimal"
                         min="1"
                         value={line.quantity}
                         onChange={(e) => updateLine(index, { quantity: e.target.value })}
@@ -163,7 +163,7 @@ const PurchaseOrderModal = ({
                     </td>
                     <td className="px-3 py-2">
                       <input
-                        type="number"
+                        type="number" inputMode="decimal"
                         min="0"
                         step="0.01"
                         value={line.unitCost}

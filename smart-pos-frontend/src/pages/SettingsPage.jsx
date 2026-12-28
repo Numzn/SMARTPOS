@@ -117,9 +117,9 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="p-6 max-w-6xl">
-      <h1 className="text-2xl font-bold text-gray-900 mb-1">Business settings</h1>
-      <p className="text-sm text-gray-500 mb-6">
+    <div className="p-6 max-w-6xl max-md:p-0">
+      <h1 className="text-2xl font-bold text-gray-900 mb-1 max-md:hidden">Business settings</h1>
+      <p className="text-sm text-gray-500 mb-6 max-md:hidden">
         Merchant profile, receipt footer, and live preview (thermal + A4).
       </p>
 

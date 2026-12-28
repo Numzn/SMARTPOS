@@ -133,7 +133,7 @@ const ProductModal = ({
           <div>
             <label className={LABEL} htmlFor="productmodal-f3">Selling Price (K), before VAT *</label>
             <input id="productmodal-f3"
-              type="number"
+              type="number" inputMode="decimal"
               step="0.01"
               placeholder="Enter price"
               value={productData.price}
@@ -147,7 +147,7 @@ const ProductModal = ({
             <div>
               <label className={LABEL} htmlFor="productmodal-f12">Stock quantity</label>
               <input id="productmodal-f12"
-                type="number"
+                type="number" inputMode="decimal"
                 placeholder="How many you have now"
                 value={productData.initialQuantity || ''}
                 onChange={(e) => set('initialQuantity', e.target.value)}
@@ -265,7 +265,7 @@ const ProductModal = ({
               <div>
                 <label className={LABEL} htmlFor="productmodal-f4">Cost Price (K)</label>
                 <input id="productmodal-f4"
-                  type="number"
+                  type="number" inputMode="decimal"
                   step="0.01"
                   placeholder="Enter cost"
                   value={productData.cost}
@@ -278,7 +278,7 @@ const ProductModal = ({
                 <div>
                   <label className={LABEL} htmlFor="productmodal-f13">Minimum Stock Level</label>
                   <input id="productmodal-f13"
-                    type="number"
+                    type="number" inputMode="decimal"
                     placeholder="Enter minimum stock alert level"
                     value={productData.minStockLevel || ''}
                     onChange={(e) => set('minStockLevel', e.target.value)}
@@ -353,7 +353,7 @@ const ProductModal = ({
                 <div>
                   <label className={LABEL} htmlFor="productmodal-f11">Shelf Life (Days) *</label>
                   <input id="productmodal-f11"
-                    type="number"
+                    type="number" inputMode="decimal"
                     placeholder="Enter shelf life in days"
                     value={productData.shelfLifeDays}
                     onChange={(e) => set('shelfLifeDays', e.target.value)}

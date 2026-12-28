@@ -1,3 +1,4 @@
+import { notify } from '../lib/notify';
 import React, { useState, useEffect, useCallback } from 'react';
 import CustomerModal, { EMPTY_CUSTOMER } from '../components/customers/CustomerModal';
 import CustomersTable from '../components/customers/CustomersTable';
@@ -51,7 +52,7 @@ const CustomersPage = () => {
       setCustomerData(EMPTY_CUSTOMER);
       fetchCustomers(searchTerm);
     } catch (error) {
-      alert(`Error creating customer: ${error.message}`);
+      notify(`Error creating customer: ${error.message}`);
     } finally {
       setSaving(false);
     }
@@ -67,7 +68,7 @@ const CustomersPage = () => {
       setCustomerData(EMPTY_CUSTOMER);
       fetchCustomers(searchTerm);
     } catch (error) {
-      alert(`Error updating customer: ${error.message}`);
+      notify(`Error updating customer: ${error.message}`);
     } finally {
       setSaving(false);
     }
@@ -80,7 +81,7 @@ const CustomersPage = () => {
       await customerApi.deactivateCustomer(id);
       fetchCustomers(searchTerm);
     } catch (error) {
-      alert(`Error deactivating customer: ${error.message}`);
+      notify(`Error deactivating customer: ${error.message}`);
     }
   };
 
@@ -107,11 +108,11 @@ const CustomersPage = () => {
   }
 
   return (
-    <div className="space-y-6 p-4 sm:p-6">
+    <div className="space-y-6 p-4 sm:p-6 max-md:p-0">
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Customers</h1>
-          <p className="text-gray-600">Customer records and purchase history</p>
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 max-md:hidden">Customers</h1>
+          <p className="text-gray-600 max-md:hidden">Customer records and purchase history</p>
         </div>
         <button
           onClick={() => {

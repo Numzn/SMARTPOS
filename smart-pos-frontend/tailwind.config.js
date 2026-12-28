@@ -46,6 +46,12 @@ export default {
       boxShadow: {
         panel: '0 1px 0 rgba(0,0,0,0.06)',
       },
+      keyframes: {
+        'sheet-up': { from: { transform: 'translateY(100%)' }, to: { transform: 'translateY(0)' } },
+      },
+      animation: {
+        'sheet-up': 'sheet-up .22s ease-out',
+      },
     },
   },
   plugins: [],

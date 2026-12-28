@@ -1,3 +1,4 @@
+import { notify } from '../lib/notify';
 import React, { useState, useEffect, useCallback } from 'react';
 import SupplierModal, { EMPTY_SUPPLIER } from '../components/suppliers/SupplierModal';
 import SuppliersTable from '../components/suppliers/SuppliersTable';
@@ -54,7 +55,7 @@ const SuppliersPage = () => {
       setSupplierData(EMPTY_SUPPLIER);
       fetchSuppliers(searchTerm);
     } catch (error) {
-      alert(`Error creating supplier: ${error.message}`);
+      notify(`Error creating supplier: ${error.message}`);
     } finally {
       setSaving(false);
     }
@@ -70,7 +71,7 @@ const SuppliersPage = () => {
       setSupplierData(EMPTY_SUPPLIER);
       fetchSuppliers(searchTerm);
     } catch (error) {
-      alert(`Error updating supplier: ${error.message}`);
+      notify(`Error updating supplier: ${error.message}`);
     } finally {
       setSaving(false);
     }
@@ -83,7 +84,7 @@ const SuppliersPage = () => {
       await supplierApi.deactivateSupplier(id);
       fetchSuppliers(searchTerm);
     } catch (error) {
-      alert(`Error deactivating supplier: ${error.message}`);
+      notify(`Error deactivating supplier: ${error.message}`);
     }
   };
 
@@ -108,7 +109,7 @@ const SuppliersPage = () => {
       const data = await supplierApi.fetchPurchaseHistory(supplier.id);
       setHistoryModal({ show: true, supplier, data, loading: false });
     } catch (error) {
-      alert(`Error loading purchase history: ${error.message}`);
+      notify(`Error loading purchase history: ${error.message}`);
       setHistoryModal({ show: false, supplier: null, data: null, loading: false });
     }
   };
@@ -122,11 +123,11 @@ const SuppliersPage = () => {
   }
 
   return (
-    <div className="space-y-6 p-4 sm:p-6">
+    <div className="space-y-6 p-4 sm:p-6 max-md:p-0">
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Suppliers</h1>
-          <p className="text-gray-600">Vendor records and purchasing history</p>
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 max-md:hidden">Suppliers</h1>
+          <p className="text-gray-600 max-md:hidden">Vendor records and purchasing history</p>
         </div>
         <button
           onClick={() => {

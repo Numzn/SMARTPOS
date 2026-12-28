@@ -1,3 +1,4 @@
+import { SHEET_OVERLAY, SHEET_PANEL } from '../ui/Modal';
 import { useEffect, useState } from 'react';
 import { useDialog } from '../../hooks/useDialog';
 import { X, Printer } from 'lucide-react';
@@ -52,14 +53,14 @@ export default function ReceiptViewModal({
   const dialogRef = useDialog(true, onClose);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+    <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 ${SHEET_OVERLAY}`}>
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        className="bg-white rounded-lg shadow-xl w-full max-w-3xl max-h-[90vh] flex flex-col focus:outline-none"
+        className={`bg-white rounded-lg shadow-xl w-full max-w-3xl max-h-[90vh] flex flex-col focus:outline-none max-md:h-[92dvh] ${SHEET_PANEL}`}
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200">
           <h3 className="text-sm font-semibold text-gray-900">{title}</h3>
@@ -67,7 +68,7 @@ export default function ReceiptViewModal({
             <button
               type="button"
               onClick={() => setFormat('thermal')}
-              className={`px-2 py-1 text-xs rounded border ${
+              className={`max-md:hidden px-2 py-1 text-xs rounded border ${
                 format === 'thermal'
                   ? 'bg-gray-900 text-white border-gray-900'
                   : 'border-gray-300 text-gray-700'
@@ -78,7 +79,7 @@ export default function ReceiptViewModal({
             <button
               type="button"
               onClick={() => setFormat('a4')}
-              className={`px-2 py-1 text-xs rounded border ${
+              className={`max-md:hidden px-2 py-1 text-xs rounded border ${
                 format === 'a4'
                   ? 'bg-gray-900 text-white border-gray-900'
                   : 'border-gray-300 text-gray-700'
@@ -90,11 +91,11 @@ export default function ReceiptViewModal({
               type="button"
               onClick={handlePrint}
               disabled={!vm}
-              className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+              className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50 max-md:min-h-[44px] max-md:px-4 max-md:text-sm"
             >
               <Printer className="w-3 h-3" /> Print
             </button>
-            <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-600">
+            <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-600 max-md:p-2" aria-label="Close">
               <X className="w-5 h-5" />
             </button>
           </div>

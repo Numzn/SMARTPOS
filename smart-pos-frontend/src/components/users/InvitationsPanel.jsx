@@ -3,6 +3,7 @@ import Modal from '../ui/Modal';
 import { invitationApi, ROLE_LABELS } from '../../services/userService';
 import { fetchBranches } from '../../api/branchesApi';
 import InviteStaffModal from './InviteStaffModal';
+import { cardTable } from '../../lib/cardTable';
 
 const problemOf = (err, fallback) => err?.data?.error || err?.message || fallback;
 const when = (v) => (v ? new Date(v).toLocaleString() : '—');
@@ -120,7 +121,7 @@ const InvitationsPanel = () => {
 
       {data && data.invitations.length > 0 && (
         <div className="bg-white rounded-lg shadow overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200">
+          <table ref={cardTable} className="phone-cards min-w-full divide-y divide-gray-200">
             <thead className="bg-gray-50">
               <tr>
                 {['Email', 'Role', 'Status', 'Invited by', 'Link expires'].map((h) => (

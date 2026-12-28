@@ -146,7 +146,7 @@ const StaffTab = () => {
   }
 
   return (
-    <div className="space-y-6 p-4 sm:p-6">
+    <div className="space-y-6 p-4 sm:p-6 max-md:p-0">
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
         <div>
           <p className="text-gray-600">Accounts, roles and access</p>
@@ -237,8 +237,8 @@ const UsersPage = () => {
   // branch's cashiers and tills. Everyone else is shown the boundary.
   if (!isAdmin && !isManager) {
     return (
-      <div className="space-y-4 p-4 sm:p-6">
-        <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Users</h1>
+      <div className="space-y-4 p-4 sm:p-6 max-md:p-0">
+        <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 max-md:hidden">Users</h1>
         <div className="bg-white rounded-lg shadow p-8 text-center text-gray-500">
           User administration is restricted to administrators.
         </div>
@@ -247,8 +247,8 @@ const UsersPage = () => {
   }
 
   return (
-    <div className="space-y-4 p-4 sm:p-6">
-      <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Users</h1>
+    <div className="space-y-4 p-4 sm:p-6 max-md:p-0">
+      <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 max-md:hidden">Users</h1>
       <div role="tablist" aria-label="Users" className="flex gap-1 border-b border-gray-200">
         {tabs.map((t) => (
           <button

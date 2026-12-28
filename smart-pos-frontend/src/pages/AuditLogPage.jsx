@@ -102,14 +102,14 @@ const AuditLogPage = () => {
   const hasActiveFilters = Object.values(filters).some(Boolean);
 
   return (
-    <div className="space-y-6 p-4 sm:p-6">
+    <div className="space-y-6 p-4 sm:p-6 max-md:p-0">
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 flex items-center gap-2">
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 flex items-center gap-2 max-md:hidden">
             <History className="w-6 h-6 text-gray-500" strokeWidth={1.5} />
             Audit Log
           </h1>
-          <p className="text-gray-600">Tamper-evident trail of actions across the system</p>
+          <p className="text-gray-600 max-md:hidden">Tamper-evident trail of actions across the system</p>
         </div>
       </div>
 

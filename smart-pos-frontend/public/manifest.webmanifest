@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "Smart POS",
+  "short_name": "Smart POS",
+  "description": "Sales, receipts, stock and cash drawers",
+  "start_url": "/login",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0d3b2c",
+  "theme_color": "#ffffff",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [{ "name": "New sale", "url": "/cashier", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }]
+}

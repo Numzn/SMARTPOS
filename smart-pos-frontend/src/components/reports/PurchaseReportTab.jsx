@@ -1,3 +1,4 @@
+import { notify } from '../../lib/notify';
 import React from 'react';
 import { fetchPurchaseReport, downloadPurchaseReportCsv } from '../../api/reportsApi';
 import {
@@ -25,7 +26,7 @@ const PurchaseReportTab = () => {
     try {
       await downloadPurchaseReportCsv(range);
     } catch (err) {
-      alert(`Export failed: ${err.message}`);
+      notify(`Export failed: ${err.message}`);
     } finally {
       setExporting(false);
     }

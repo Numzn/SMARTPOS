@@ -6,6 +6,7 @@ import { useIdleLock } from '../../hooks/useIdleLock';
 import { IDLE_LOCK_MINUTES, getTillDevice, clearTillDevice } from '../../lib/tillDevice';
 import PinPad from './PinPad';
 import { pinErrorMessage } from './pinErrors';
+import { useBackToClose } from '../../hooks/useBackToClose';
 
 /**
  * The screen guard for a PIN-only cashier on an enrolled till: locks after
@@ -49,6 +50,9 @@ const IdleLockGuard = () => {
     logout();
     navigate('/login');
   };
+
+  // Back does nothing while locked, instead of moving the screens behind the lock.
+  useBackToClose(active && locked, () => {});
 
   if (!active) return null;
   return (

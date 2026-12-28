@@ -1,3 +1,7 @@
+import { notify } from '../lib/notify';
+import { SHEET_OVERLAY, SHEET_PANEL } from '../components/ui/Modal';
+import PhoneStockList from '../components/inventory/PhoneStockList';
+import { useIsPhone } from '../hooks/useMediaQuery';
 import React, { useState, useEffect } from 'react';
 import {
   Download,
@@ -18,8 +22,10 @@ import { inventoryImportApi } from '../services/inventoryImportService';
 import { productApi } from '../services/productService';
 import { apiFetch } from '../lib/apiClient';
 import StatCard from '../components/ui/StatCard';
+import { useBackToClose } from '../hooks/useBackToClose';
 
 const InventoryPage = () => {
+  const phone = useIsPhone();
   const [showStockTake, setShowStockTake] = useState(false);
   const [ioError, setIoError] = useState('');
 
@@ -45,6 +51,9 @@ const InventoryPage = () => {
   });
   const [expiryAlerts, setExpiryAlerts] = useState([]);
   const [showExpiryModal, setShowExpiryModal] = useState(false);
+  useBackToClose(showAdjustModal, () => setShowAdjustModal(false));
+  useBackToClose(showReceiveModal, () => setShowReceiveModal(false));
+  useBackToClose(showExpiryModal, () => setShowExpiryModal(false));
 
 
   useEffect(() => {
@@ -106,7 +115,7 @@ const InventoryPage = () => {
       fetchInventory();
     } catch (error) {
       console.error('Error adjusting stock:', error);
-      alert(error.message || 'Stock adjustment failed');
+      notify(error.message || 'Stock adjustment failed');
     }
   };
 
@@ -129,7 +138,7 @@ const InventoryPage = () => {
       fetchExpiryAlerts();
     } catch (error) {
       console.error('Error receiving stock:', error);
-      alert(error.message || 'Receive stock failed');
+      notify(error.message || 'Receive stock failed');
     }
   };
 
@@ -203,12 +212,12 @@ const InventoryPage = () => {
   }
 
   return (
-    <div className="space-y-6 p-6">
+    <div className="space-y-6 p-6 max-md:p-0">
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Inventory Management</h1>
-          <p className="text-gray-600">Track and manage your stock levels</p>
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 max-md:hidden">Inventory Management</h1>
+          <p className="text-gray-600 max-md:hidden">Track and manage your stock levels</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button onClick={handleExport} title="Download current stock as a CSV count sheet" className="btn btn-secondary">
@@ -226,8 +235,13 @@ const InventoryPage = () => {
         </div>
       </div>
 
-      {/* Stats Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+      {/* Stats Cards: one line on a phone, so the list starts near the top */}
+      {phone && (
+        <p className="!mt-3 text-xs text-gray-500">
+          {inventory.length} items · {lowStockCount} low · {outOfStockCount} out · worth K{totalValue.toFixed(2)}
+        </p>
+      )}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 max-md:hidden">
         <StatCard title="Total Items" value={inventory.length} icon={Package} mono />
         <StatCard title="Low Stock Alerts" value={lowStockCount} icon={AlertTriangle} mono tone="text-yellow-600" />
         <StatCard title="Out of Stock" value={outOfStockCount} icon={TrendingDown} mono tone="text-red-600" />
@@ -236,9 +250,9 @@ const InventoryPage = () => {
       </div>
 
       {/* Filters and Search */}
-      <div className="panel">
-        <div className="panel-body flex flex-col md:flex-row gap-3 items-center">
-          <div className="relative flex-1 w-full">
+      <div className="panel max-md:!mt-2 max-md:border-0 max-md:bg-transparent max-md:shadow-none">
+        <div className="panel-body flex flex-col md:flex-row gap-3 items-center max-md:flex-row max-md:flex-wrap max-md:gap-2 max-md:p-0">
+          <div className="relative flex-1 w-full max-md:w-auto">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
             <input
               type="text"
@@ -251,7 +265,7 @@ const InventoryPage = () => {
           <select
             value={filterBy}
             onChange={(e) => setFilterBy(e.target.value)}
-            className="input-sys w-auto"
+            className="input-sys w-auto max-md:w-36 max-md:shrink-0"
           >
             <option value="all">All Items</option>
             <option value="low-stock">Low Stock</option>
@@ -259,14 +273,30 @@ const InventoryPage = () => {
             <option value="excess-stock">Excess Stock</option>
             <option value="expiring">Expiring Soon</option>
           </select>
-          <button onClick={() => setShowExpiryModal(true)} className="btn btn-secondary whitespace-nowrap">
+          <button onClick={() => setShowExpiryModal(true)} className="btn btn-secondary whitespace-nowrap max-md:w-full">
             <Clock className="w-4 h-4" strokeWidth={1.5} />
             Expiry Alerts ({expiryAlerts.length})
           </button>
         </div>
       </div>
 
-      {/* Inventory Table */}
+      {/* Inventory: rows to tap on a phone, the full table elsewhere */}
+      {phone ? (
+        <PhoneStockList
+          items={filteredInventory}
+          products={products}
+          getStockStatus={getStockStatus}
+          getExpiryStatus={getExpiryStatus}
+          onAdjust={(item) => {
+            setSelectedItem(item);
+            setShowAdjustModal(true);
+          }}
+          onReceive={(item) => {
+            setSelectedItem(item);
+            setShowReceiveModal(true);
+          }}
+        />
+      ) : (
       <div className="panel">
         <div className="panel-header">
           <h3 className="text-sm font-semibold text-gray-900">Inventory Items</h3>
@@ -364,11 +394,12 @@ const InventoryPage = () => {
           </table>
         </div>
       </div>
+      )}
 
       {/* Stock Adjustment Modal */}
       {showAdjustModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4">
+        <div className={`fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 ${SHEET_OVERLAY}`}>
+          <div className={`bg-white rounded-lg p-6 w-full max-w-md mx-4 max-md:mx-0 max-md:overflow-y-auto ${SHEET_PANEL}`}>
             <h3 className="text-lg font-semibold mb-4">Adjust Stock</h3>
             <div className="space-y-4">
               <div>
@@ -387,7 +418,7 @@ const InventoryPage = () => {
               <div>
                 <label className="block text-sm font-medium mb-1" htmlFor="inventorypage-f2">Quantity</label>
                 <input id="inventorypage-f2"
-                  type="number"
+                  type="number" inputMode="decimal"
                   min="1"
                   placeholder="Units"
                   value={adjustmentData.quantity}
@@ -438,14 +469,14 @@ const InventoryPage = () => {
 
       {/* Receive Stock Modal */}
       {showReceiveModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4">
+        <div className={`fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 ${SHEET_OVERLAY}`}>
+          <div className={`bg-white rounded-lg p-6 w-full max-w-md mx-4 max-md:mx-0 max-md:overflow-y-auto ${SHEET_PANEL}`}>
             <h3 className="text-lg font-semibold mb-4">Receive Stock</h3>
             <div className="space-y-4">
               <div>
                 <label className="block text-sm font-medium mb-1" htmlFor="inventorypage-f4">Quantity Received</label>
                 <input id="inventorypage-f4"
-                  type="number"
+                  type="number" inputMode="decimal"
                   placeholder="Enter quantity"
                   value={receiveData.quantity}
                   onChange={(e) => setReceiveData({
@@ -458,7 +489,7 @@ const InventoryPage = () => {
               <div>
                 <label className="block text-sm font-medium mb-1" htmlFor="inventorypage-f5">Unit Cost</label>
                 <input id="inventorypage-f5"
-                  type="number"
+                  type="number" inputMode="decimal"
                   step="0.01"
                   placeholder="Enter unit cost"
                   value={receiveData.unitCost}
@@ -532,8 +563,8 @@ const InventoryPage = () => {
 
       {/* Expiry Alerts Modal */}
       {showExpiryModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg p-6 w-full max-w-4xl mx-4 max-h-96 overflow-hidden">
+        <div className={`fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 ${SHEET_OVERLAY}`}>
+          <div className={`bg-white rounded-lg p-6 w-full max-w-4xl mx-4 max-h-96 overflow-hidden max-md:mx-0 max-md:overflow-y-auto ${SHEET_PANEL}`}>
             <div className="flex justify-between items-center mb-4">
               <h3 className="text-lg font-semibold">Expiry Alerts</h3>
               <button

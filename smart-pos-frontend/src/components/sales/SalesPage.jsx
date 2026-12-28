@@ -6,6 +6,8 @@ import { usePermissions } from '../../hooks/usePermissions';
 import RefundModal from './RefundModal';
 import DebitNoteModal from './DebitNoteModal';
 import ReceiptViewModal from '../receipt/ReceiptViewModal';
+import PhoneSalesList from './PhoneSalesList';
+import { useIsPhone } from '../../hooks/useMediaQuery';
 
 function saleMatchesSearch(sale, term) {
   const q = term.trim().toLowerCase();
@@ -44,6 +46,7 @@ const SalesPage = () => {
   const [debitNoteSale, setDebitNoteSale] = useState(null);
   const [viewReceiptSale, setViewReceiptSale] = useState(null);
   const [expandedId, setExpandedId] = useState(null);
+  const phone = useIsPhone();
 
   const loadSales = useCallback(async () => {
     setLoading(true);
@@ -99,7 +102,7 @@ const SalesPage = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 max-md:hidden">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Sales & refunds</h1>
           <p className="text-sm text-gray-500">Completed fiscal sales and credit note refunds</p>
@@ -115,12 +118,12 @@ const SalesPage = () => {
         </button>
       </div>
 
-      <div className="flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
+      <div className="flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between max-md:flex-row max-md:gap-2">
         <div className="relative flex-1 max-w-md">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
           <input
             type="search"
-            placeholder="Search receipt, cashier, product, amount…"
+            placeholder={phone ? 'Search sales' : 'Search receipt, cashier, product, amount…'}
             value={localSearch || headerSearch}
             onChange={(e) => {
               const v = e.target.value;
@@ -131,12 +134,23 @@ const SalesPage = () => {
             aria-label="Search sales"
           />
         </div>
-        <p className="text-xs text-gray-500 sm:text-right">
+        {phone && (
+          <button
+            type="button"
+            onClick={loadSales}
+            disabled={loading}
+            aria-label="Refresh"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-gray-300 bg-white"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+        )}
+        <p className="text-xs text-gray-500 sm:text-right max-md:hidden">
           {filtered.length} of {sales.length} sale{sales.length === 1 ? '' : 's'}
         </p>
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 max-md:flex-nowrap max-md:overflow-x-auto max-md:[&>button]:shrink-0">
         {STATUS_FILTERS.map((f) => (
           <button
             key={f.id}
@@ -157,6 +171,20 @@ const SalesPage = () => {
         <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">{error}</div>
       )}
 
+      {phone ? (
+        <PhoneSalesList
+          sales={filtered}
+          loading={loading}
+          formatMoney={formatMoney}
+          formatDate={formatDate}
+          canViewReceipt={canViewReceipt}
+          canRefund={canRefund}
+          canDebitNote={canDebitNote}
+          onReceipt={setViewReceiptSale}
+          onRefund={setRefundSale}
+          onDebitNote={setDebitNoteSale}
+        />
+      ) : (
       <div className="bg-white rounded-lg shadow overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[720px]">
@@ -164,7 +192,7 @@ const SalesPage = () => {
               <tr>
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Receipt</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Cashier</th>
+                <th className="hidden lg:table-cell px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Cashier</th>
                 <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Total</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
                 <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Actions</th>
@@ -194,11 +222,13 @@ const SalesPage = () => {
                       <tr className="hover:bg-gray-50">
                         <td className="px-4 py-3 text-sm text-gray-900 whitespace-nowrap">
                           {formatDate(sale.createdAt)}
+                          {/* On a tablet the cashier sits under the date, so the buttons stay on screen. */}
+                          <div className="lg:hidden text-xs text-gray-500">{sale.user?.name || sale.user?.email || '—'}</div>
                         </td>
                         <td className="px-4 py-3 text-sm font-mono text-gray-800">
                           {sale.rcptNo || '—'}
                         </td>
-                        <td className="px-4 py-3 text-sm text-gray-600">
+                        <td className="hidden lg:table-cell px-4 py-3 text-sm text-gray-600">
                           {sale.user?.name || sale.user?.email || '—'}
                         </td>
                         <td className="px-4 py-3 text-sm text-right font-medium text-gray-900">
@@ -278,6 +308,7 @@ const SalesPage = () => {
           </table>
         </div>
       </div>
+      )}
 
       {refundSale && (
         <RefundModal

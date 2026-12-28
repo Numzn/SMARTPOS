@@ -1,5 +1,5 @@
-import React from 'react';
-import { ShoppingCart, Trash2, Plus, Minus, Percent, AlertCircle } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ShoppingCart, Trash2, Plus, Minus, Percent, AlertCircle, ChevronDown } from 'lucide-react';
 import { calculateCartTotals, formatZmw } from '../../../utils/cartTotals';
 
 const CartSection = ({
@@ -20,8 +20,26 @@ const CartSection = ({
   // neither is true (the default for CASHIER), the control is not rendered
   // at all — backend independently enforces this regardless of the UI.
   discountAllowed = false,
+  // Set when the cart is a sheet over the products (phones).
+  onClose,
 }) => {
   const totals = calculateCartTotals(cart, { discountType, discountValue });
+
+  // On a phone a stray thumb shouldn't empty the cart: Clear asks to be tapped twice.
+  const [confirmClear, setConfirmClear] = useState(false);
+  useEffect(() => {
+    if (!confirmClear) return undefined;
+    const timer = setTimeout(() => setConfirmClear(false), 3000);
+    return () => clearTimeout(timer);
+  }, [confirmClear]);
+  const handleClear = () => {
+    if (onClose && !confirmClear) {
+      setConfirmClear(true);
+      return;
+    }
+    setConfirmClear(false);
+    onClearCart();
+  };
 
   const handleQuantityChange = (itemId, newQuantity) => {
     if (newQuantity >= 1) {
@@ -34,9 +52,14 @@ const CartSection = ({
     // height (the lg:h-full wrapper in CashierDashboard's quickshop layout)
     // — on mobile, where that wrapper has no set height, this degrades to
     // auto and the cart just stacks normally below the product grid.
-    <div className="panel h-full flex flex-col">
+    <div className={`h-full min-h-0 flex flex-col ${onClose ? 'flex-1' : 'panel'}`}>
       <div className="panel-header flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2">
+          {onClose && (
+            <button type="button" onClick={onClose} className="-ml-2 p-2 text-gray-600" aria-label="Close cart">
+              <ChevronDown className="w-5 h-5" />
+            </button>
+          )}
           <ShoppingCart className="w-4 h-4 text-gray-500" />
           <h3 className="text-sm font-semibold text-gray-900">
             Cart · {totals.itemCount}
@@ -52,10 +75,12 @@ const CartSection = ({
           {cart.length > 0 && (
             <button
               type="button"
-              onClick={onClearCart}
-              className="text-xs text-gray-500 hover:text-red-600 transition-colors"
+              onClick={handleClear}
+              className={`text-xs hover:text-red-600 transition-colors max-md:-my-2 max-md:px-2 max-md:py-2 max-md:text-sm ${
+                confirmClear ? 'font-semibold text-red-600' : 'text-gray-500'
+              }`}
             >
-              Clear
+              {confirmClear ? 'Tap again to clear' : 'Clear'}
             </button>
           )}
         </div>
@@ -69,11 +94,11 @@ const CartSection = ({
             {cart.map((item) => (
               <div key={item.id} className="border border-surface-border rounded p-3 bg-white">
                 <div className="flex items-start justify-between gap-2 mb-2">
-                  <h4 className="font-medium text-gray-900 text-sm truncate min-w-0">{item.name}</h4>
+                  <h4 className="font-medium text-gray-900 text-sm truncate min-w-0 max-md:whitespace-normal">{item.name}</h4>
                   <button
                     type="button"
                     onClick={() => onRemoveItem(item.id)}
-                    className="p-1 -m-1 text-gray-400 hover:text-red-500 transition-colors shrink-0"
+                    className="p-1 -m-1 text-gray-400 hover:text-red-500 transition-colors shrink-0 max-md:p-3 max-md:-m-3"
                     aria-label={`Remove ${item.name}`}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -81,7 +106,7 @@ const CartSection = ({
                 </div>
 
                 <div className="flex items-center justify-between text-xs text-gray-500 mb-3">
-                  <span>SKU: {item.sku}</span>
+                  <span className="max-md:invisible">SKU: {item.sku}</span>
                   <span>{formatZmw(item.price)} each</span>
                 </div>
 
@@ -90,7 +115,7 @@ const CartSection = ({
                     <button
                       type="button"
                       onClick={() => handleQuantityChange(item.id, item.quantity - 1)}
-                      className="p-1 text-gray-400 hover:text-gray-600 transition-colors"
+                      className="p-1 text-gray-400 hover:text-gray-600 transition-colors max-md:flex max-md:h-11 max-md:w-11 max-md:items-center max-md:justify-center max-md:rounded-full max-md:border max-md:border-gray-300 max-md:text-gray-700"
                       aria-label={`Decrease ${item.name} quantity`}
                     >
                       <Minus className="w-3.5 h-3.5" />
@@ -104,7 +129,7 @@ const CartSection = ({
                       type="button"
                       onClick={() => handleQuantityChange(item.id, item.quantity + 1)}
                       disabled={getAvailableStock ? item.quantity >= getAvailableStock(item.id) : false}
-                      className="p-1 text-gray-400 hover:text-gray-600 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                      className="p-1 text-gray-400 hover:text-gray-600 transition-colors disabled:opacity-30 disabled:cursor-not-allowed max-md:flex max-md:h-11 max-md:w-11 max-md:items-center max-md:justify-center max-md:rounded-full max-md:border max-md:border-gray-300 max-md:text-gray-700"
                       aria-label={`Increase ${item.name} quantity`}
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -148,7 +173,7 @@ const CartSection = ({
                 </select>
 
                 <input
-                  type="number"
+                  type="number" inputMode="decimal"
                   placeholder={discountType === 'percentage' ? '0' : '0.00'}
                   value={discountValue}
                   onChange={(e) => onDiscountValueChange?.(e.target.value)}
@@ -185,11 +210,11 @@ const CartSection = ({
             </div>
           </div>
 
-          <div className="p-4 pt-3">
+          <div className="p-4 pt-3 max-md:pb-[max(1rem,env(safe-area-inset-bottom))]">
             <button
               type="button"
               onClick={onCheckout}
-              className="btn-primary w-full py-3 flex items-center justify-center gap-2 text-sm"
+              className="btn-primary w-full py-3 flex items-center justify-center gap-2 text-sm max-md:rounded-lg max-md:py-4 max-md:text-base"
             >
               <ShoppingCart className="w-4 h-4" />
               Checkout · {formatZmw(totals.total)}

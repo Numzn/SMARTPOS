@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Wallet } from 'lucide-react';
 import { shiftApi } from '../../services/shiftService';
 
@@ -43,9 +44,9 @@ const PendingReconciliation = () => {
               {count === null ? '…' : count}
             </span>
           )}
-          <a href="/cash-register" className="text-xs font-medium text-indigo-600 hover:text-indigo-800">
+          <Link to="/cash-register" className="text-xs font-medium text-indigo-600 hover:text-indigo-800">
             Reconcile →
-          </a>
+          </Link>
         </div>
       </div>
     </div>
