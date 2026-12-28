@@ -5,6 +5,7 @@ import { getInitialToken, saveToken, clearToken, saveSession, getCachedSession }
 import { isTokenUnexpired, tokenUserId } from '../lib/jwt';
 import { getConnectivity, subscribeConnectivity } from '../lib/connectivity';
 import { tillDeviceHeaders, getTillDevice } from '../lib/tillDevice';
+import { forgetScreens } from '../lib/screenCache';
 
 // How long the startup sign-in check may take before we treat the server as
 // unreachable. Without it a black-holed connection leaves the spinner up for minutes.
@@ -141,6 +142,7 @@ export const AuthProvider = ({ children }) => {
       // See lib/tokenStore.js.
       saveToken(newToken);
       saveSession(userData);
+      forgetScreens();
       setToken(newToken);
       setUser(userData);
       setOfflineSession(false);
@@ -184,6 +186,7 @@ export const AuthProvider = ({ children }) => {
       const { token: newToken, user: userData } = response.data;
       saveToken(newToken);
       saveSession(userData);
+      if (userData.id !== user?.id) forgetScreens();
       setToken(newToken);
       setUser(userData);
       setOfflineSession(false);
@@ -216,6 +219,7 @@ export const AuthProvider = ({ children }) => {
 
   /** Forget the session on this device only. */
   const endSession = () => {
+    forgetScreens();
     clearToken();
     setToken(null);
     setUser(null);

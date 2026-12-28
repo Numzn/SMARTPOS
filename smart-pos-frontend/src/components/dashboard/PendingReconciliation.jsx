@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Wallet } from 'lucide-react';
 import { shiftApi } from '../../services/shiftService';
+import { useKeptState } from '../../lib/screenCache';
 
 /**
  * Supervisor's dashboard addition beyond Cashier's operational baseline —
@@ -9,7 +10,7 @@ import { shiftApi } from '../../services/shiftService';
  * own reconciliation queue rather than duplicating the reconcile UI here.
  */
 const PendingReconciliation = () => {
-  const [count, setCount] = useState(null);
+  const [count, setCount] = useKeptState('dashboard:pending', null);
   const [error, setError] = useState(null);
 
   useEffect(() => {
@@ -25,7 +26,7 @@ const PendingReconciliation = () => {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [setCount]);
 
   return (
     <div className="panel">

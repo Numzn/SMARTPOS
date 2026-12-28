@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Home,
@@ -87,7 +87,10 @@ const PhoneNav = ({ canAccess, user, sections, zraStatus, onLogout, onLock }) =>
   const install = useInstallApp();
 
   const tabs = phoneTabs(canAccess, user);
-  const active = moreOpen ? 'more' : activePhoneTab(tabs, user, pathname, search);
+  // The tapped tab lights at once, even while its screen is still on the way.
+  const [pressed, setPressed] = useState(null);
+  useEffect(() => setPressed(null), [pathname, search]);
+  const active = moreOpen ? 'more' : pressed ?? activePhoneTab(tabs, user, pathname, search);
 
   const go = (to) => {
     // Switching the till's own screens shouldn't pile up entries for the back button.
@@ -114,7 +117,16 @@ const PhoneNav = ({ canAccess, user, sections, zraStatus, onLogout, onLock }) =>
         className="phone-nav md:hidden grid shrink-0 select-none grid-flow-col auto-cols-fr border-t border-surface-border bg-white pb-[env(safe-area-inset-bottom)]"
       >
         {tabs.map((t) => (
-          <TabButton key={t.id} label={t.label} icon={t.icon} active={active === t.id} onClick={() => go(t.to)} />
+          <TabButton
+            key={t.id}
+            label={t.label}
+            icon={t.icon}
+            active={active === t.id}
+            onClick={() => {
+              setPressed(t.id);
+              go(t.to);
+            }}
+          />
         ))}
         <TabButton label="More" icon={LayoutGrid} active={active === 'more'} onClick={() => setMoreOpen(true)} />
       </nav>

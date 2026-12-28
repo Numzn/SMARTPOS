@@ -10,6 +10,8 @@ import SupervisorApprovalModal from '../components/cashier/modern/SupervisorAppr
 import { shiftApi } from '../services/shiftService';
 import { usePermissions } from '../hooks/usePermissions';
 import { useBackToClose } from '../hooks/useBackToClose';
+import { forgetTill, recall, useKeptState } from '../lib/screenCache';
+import PageLoading from '../components/ui/PageLoading';
 
 /**
  * Back-office monitoring and reconciliation — Active Tills, Pending
@@ -30,9 +32,13 @@ const CashRegisterPage = () => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
 
-  const [pendingQueue, setPendingQueue] = useState([]);
-  const [activeTills, setActiveTills] = useState([]);
-  const [shifts, setShifts] = useState([]);
+  // Decided on arrival: on a first visit, one list landing must not show the others as empty.
+  const [remembered] = useState(() =>
+    Boolean((!canViewAll || (recall('cash:shifts') && recall('cash:tills'))) && (!canReconcile || recall('cash:pending')))
+  );
+  const [pendingQueue, setPendingQueue] = useKeptState('cash:pending', []);
+  const [activeTills, setActiveTills] = useKeptState('cash:tills', []);
+  const [shifts, setShifts] = useKeptState('cash:shifts', []);
 
   const [reconcileTarget, setReconcileTarget] = useState(null); // { shift, zReport }
   const [historyReport, setHistoryReport] = useState(null);
@@ -86,6 +92,8 @@ const CashRegisterPage = () => {
 
   const runAction = async (fn, failureMessage) => {
     setSaving(true);
+    // The till must not come back showing a shift as it was before this.
+    forgetTill();
     try {
       await fn();
       await Promise.all([loadPendingQueue(), loadActiveTills(), loadHistory()]);
@@ -186,12 +194,8 @@ const CashRegisterPage = () => {
     }, 'Error cancelling shift');
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-      </div>
-    );
+  if (loading && !remembered) {
+    return <PageLoading />;
   }
 
   const awaitingDeclaration = pendingQueue.filter((s) => !s.hasDeclaration);

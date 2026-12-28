@@ -9,6 +9,7 @@ import TopProducts from './TopProducts';
 import PaymentMethods from './PaymentMethods';
 import QuickActions from './QuickActions';
 import PendingReconciliation from './PendingReconciliation';
+import { recall, useKeptState } from '../../lib/screenCache';
 
 const Dashboard = () => {
   const { canAccess } = usePermissions();
@@ -21,7 +22,7 @@ const Dashboard = () => {
   const showBusinessKpis = canAccess.viewReports;
   const navigate = useNavigate();
 
-  const [stats, setStats] = useState({
+  const [stats, setStats] = useKeptState('dashboard:stats', {
     todaySales: 0,
     transactionCount: 0,
     averageTicket: 0,
@@ -30,14 +31,14 @@ const Dashboard = () => {
     topProducts: [],
     paymentMethods: {},
   });
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(() => !recall('dashboard:stats'));
   const [error, setError] = useState(null);
   const [selectedTimeframe, setSelectedTimeframe] = useState('today');
-  const [lastUpdated, setLastUpdated] = useState(null);
+  const [lastUpdated, setLastUpdated] = useKeptState('dashboard:updated', null);
 
   const fetchStats = async () => {
     if (!showBusinessKpis) return;
-    setIsLoading(true);
+    if (!recall('dashboard:stats')) setIsLoading(true);
     setError(null);
     try {
       const salesResponse = await api.get('/sales');
@@ -57,7 +58,6 @@ const Dashboard = () => {
       setLastUpdated(new Date().toISOString());
     } catch {
       setError('Failed to load dashboard data');
-      setLastUpdated(new Date().toISOString());
     } finally {
       setIsLoading(false);
     }

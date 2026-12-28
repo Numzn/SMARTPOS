@@ -17,26 +17,6 @@ const HourlyChart = ({ data, isLoading }) => {
 
   const maxValue = getMaxValue();
 
-  if (isLoading) {
-    return (
-      <div className="panel">
-        <div className="flex items-center justify-between mb-6">
-          <div className="h-6 bg-gray-200 rounded w-32 animate-pulse"></div>
-          <div className="h-6 bg-gray-200 rounded w-16 animate-pulse"></div>
-        </div>
-        <div className="space-y-3">
-          {[1, 2, 3, 4, 5, 6].map(i => (
-            <div key={i} className="flex items-center space-x-4">
-              <div className="h-4 bg-gray-200 rounded w-12 animate-pulse"></div>
-              <div className="flex-1 h-4 bg-gray-200 rounded animate-pulse"></div>
-              <div className="h-4 bg-gray-200 rounded w-16 animate-pulse"></div>
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="panel">
       <div className="panel-header flex items-center justify-between">
@@ -82,7 +62,7 @@ const HourlyChart = ({ data, isLoading }) => {
       <div className="mt-4 pt-3 border-t border-surface-border flex justify-between text-xs">
         <span className="text-gray-500">Total today</span>
         <span className="font-mono font-medium text-gray-900">
-          {formatCurrency(data.reduce((sum, item) => sum + item.sales, 0))}
+          {isLoading ? '…' : formatCurrency(data.reduce((sum, item) => sum + item.sales, 0))}
         </span>
       </div>
       </div>

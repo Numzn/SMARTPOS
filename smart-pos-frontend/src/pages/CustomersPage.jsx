@@ -3,11 +3,13 @@ import React, { useState, useEffect, useCallback } from 'react';
 import CustomerModal, { EMPTY_CUSTOMER } from '../components/customers/CustomerModal';
 import CustomersTable from '../components/customers/CustomersTable';
 import { customerApi } from '../services/customerService';
+import { recall, useKeep } from '../lib/screenCache';
+import PageLoading from '../components/ui/PageLoading';
 
 const CustomersPage = () => {
-  const [customers, setCustomers] = useState([]);
+  const [customers, setCustomers] = useState(() => recall('customers') ?? []);
   const [searchTerm, setSearchTerm] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !recall('customers'));
   const [saving, setSaving] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -15,16 +17,20 @@ const CustomersPage = () => {
   const [errors, setErrors] = useState({});
   const [customerData, setCustomerData] = useState(EMPTY_CUSTOMER);
 
+  const keepHere = useKeep();
+
   const fetchCustomers = useCallback(async (q) => {
     try {
       const data = await customerApi.fetchCustomers(q);
+      // Only the whole list is worth showing again, not a search result.
+      if (!q) keepHere('customers', data);
       setCustomers(data);
     } catch (error) {
       console.error('Error fetching customers:', error);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [keepHere]);
 
   useEffect(() => {
     fetchCustomers('');
@@ -100,11 +106,7 @@ const CustomersPage = () => {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-      </div>
-    );
+    return <PageLoading />;
   }
 
   return (

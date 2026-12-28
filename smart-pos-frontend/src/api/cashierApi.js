@@ -72,8 +72,8 @@ export async function abandonTillSession(sessionId) {
 
 /** Server-committed lines for an existing session — used to recover a
  * durably-journaled-but-not-yet-confirmed cart after a browser crash/reload. */
-export async function fetchTillSession(sessionId) {
-  return apiFetch(`/till/sessions/${sessionId}`);
+export async function fetchTillSession(sessionId, options) {
+  return apiFetch(`/till/sessions/${sessionId}`, options);
 }
 
 /** Mints a short-lived, action-bound supervisor approval ticket. */

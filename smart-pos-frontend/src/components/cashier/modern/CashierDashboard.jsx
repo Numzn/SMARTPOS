@@ -39,6 +39,8 @@ import { useScanPipeline } from '../../../hooks/useScanPipeline';
 import { useBarcodeScanner } from '../../../hooks/useBarcodeScanner';
 import { buildBarcodeIndex, normalizeBarcode } from '../../../lib/barcodeIndex';
 import * as scanJournal from '../../../lib/scanJournal';
+import { forget, recall, useKeptState } from '../../../lib/screenCache';
+import { TillSkeleton } from '../../ui/PageLoading';
 
 const TILL_TABS = ['quickshop', 'forecourt', 'drafts', 'recent', 'tools'];
 
@@ -79,7 +81,7 @@ const CashierDashboard = () => {
   // the complete Shift Transaction Journal (unbounded, back-office-only,
   // see CashRegisterPage). Never carries expectedCash/variance — the
   // underlying endpoint doesn't return those fields at all.
-  const [recentTransactions, setRecentTransactions] = useState(null);
+  const [recentTransactions, setRecentTransactions] = useKeptState('till:recent', null);
   const [recentLoading, setRecentLoading] = useState(false);
   const [recentError, setRecentError] = useState('');
   // Which till screen is showing lives in the address, so the phone's bottom tabs can point at it.
@@ -92,9 +94,10 @@ const CashierDashboard = () => {
   const [usingMockData, setUsingMockData] = useState(false);
 
   const { user, logout, lock } = useAuth();
-  const [products, setProducts] = useState([]);
-  const [categories, setCategories] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [products, setProducts] = useKeptState('till:products', []);
+  const [categories, setCategories] = useKeptState('till:categories', []);
+  // Only the first visit has nothing to show.
+  const [isLoading, setIsLoading] = useState(() => !recall('till:products'));
   // The scan journal's own grouping key (see useScanPipeline) — a purely
   // local id, generated on the first scan of a fresh cart, independent of
   // whether the server-side till-lock session exists yet. Persisted so a
@@ -125,6 +128,7 @@ const CashierDashboard = () => {
   // clicks before tillSessionId state has updated would otherwise both see
   // it as null and each open their own orphaned session.
   const sessionOpenPromiseRef = useRef(null);
+  const hadLocalTxn = useRef(false);
 
   // Silent refresh plumbing. Refs rather than state: these only coordinate
   // the polling loop and must never themselves trigger a re-render, which on
@@ -174,7 +178,8 @@ const CashierDashboard = () => {
   }, []);
 
   const fetchInitialData = async () => {
-    setIsLoading(true);
+    const shown = recall('till:products');
+    if (!shown) setIsLoading(true);
     try {
       const [productsData, categoriesData] = await Promise.all([
         fetchProducts(),
@@ -185,9 +190,15 @@ const CashierDashboard = () => {
       setUsingMockData(false);
     } catch (error) {
       console.error('Failed to fetch data:', error);
-      setProducts(mockProducts);
-      setCategories(mockCategories);
-      setUsingMockData(true);
+      // A dropped request must not swap a real catalogue for demo data.
+      if (!shown) {
+        setProducts(mockProducts);
+        setCategories(mockCategories);
+        setUsingMockData(true);
+        // Demo data must not come back next visit without its "Demo data" label.
+        forget('till:products');
+        forget('till:categories');
+      }
     } finally {
       setIsLoading(false);
     }
@@ -343,7 +354,7 @@ const CashierDashboard = () => {
     if (!user?.id) return;
     let cancelled = false;
 
-    (async () => {
+    const restoring = (async () => {
       const storedLocalTxnId = localStorage.getItem(localTxnStorageKey(user.id));
       if (!storedLocalTxnId) return;
 
@@ -370,7 +381,8 @@ const CashierDashboard = () => {
       }
 
       try {
-        const { session } = await fetchTillSession(lastSynced.serverSessionId);
+        // Bounded: items tapped meanwhile are waiting on this answer.
+        const { session } = await fetchTillSession(lastSynced.serverSessionId, { timeoutMs: 5000 });
         if (cancelled) return;
         if (session?.status === 'OPEN') {
           setTillSessionId(lastSynced.serverSessionId);
@@ -378,10 +390,16 @@ const CashierDashboard = () => {
         } else {
           await discard();
         }
-      } catch {
-        if (!cancelled) await pipeline.recoverTransaction(storedLocalTxnId);
+      } catch (err) {
+        if (cancelled) return;
+        // No answer (offline, or slower than the limit) is not a "no". Keep the session these lines were
+        // saved into, or the next item opens a second one and checkout rejects the cart as not matching it.
+        if (!err?.status || err.status >= 500) setTillSessionId(lastSynced.serverSessionId);
+        await pipeline.recoverTransaction(storedLocalTxnId);
       }
     })();
+    // The till is usable at once, so items tapped or scanned meanwhile wait and join the restored cart.
+    pipeline.holdUntil(restoring);
 
     return () => {
       cancelled = true;
@@ -401,8 +419,13 @@ const CashierDashboard = () => {
   useEffect(() => {
     if (!user?.id) return;
     const key = localTxnStorageKey(user.id);
-    if (localTxnId) localStorage.setItem(key, localTxnId);
-    else localStorage.removeItem(key);
+    if (localTxnId) {
+      hadLocalTxn.current = true;
+      localStorage.setItem(key, localTxnId);
+    } else if (hadLocalTxn.current) {
+      // Only a cart that was cleared: on arrival the saved one is still being restored.
+      localStorage.removeItem(key);
+    }
   }, [localTxnId, user?.id]);
 
   // Never silently lose a scan that couldn't be resolved or was rejected on
@@ -742,7 +765,7 @@ const CashierDashboard = () => {
               <div className="text-sm text-gray-500 bg-gray-50 border border-gray-200 rounded-lg p-4">
                 No open shift right now.
               </div>
-            ) : recentLoading ? (
+            ) : recentLoading && !recentTransactions ? (
               <div className="text-sm text-gray-500">Loading…</div>
             ) : recentError ? (
               <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded p-3">{recentError}</div>
@@ -790,7 +813,7 @@ const CashierDashboard = () => {
               <div className="text-sm text-gray-500 bg-gray-50 border border-gray-200 rounded-lg p-4">
                 You don&apos;t have permission to operate a shift.
               </div>
-            ) : endShiftFlow.loading ? (
+            ) : endShiftFlow.loading && !endShiftFlow.shift ? (
               <div className="text-sm text-gray-500">Loading shift…</div>
             ) : !endShiftFlow.shift ? (
               <div className="text-sm text-gray-500 bg-gray-50 border border-gray-200 rounded-lg p-4">
@@ -906,15 +929,24 @@ const CashierDashboard = () => {
         online={online}
         onLock={user?.pinOnly ? lock : undefined}
         phone={phone}
-        subtitle={[registerInit.till?.registerName, registerInit.till?.name].filter(Boolean).join(' · ')}
+        // The blank line holds the title still until the till's name arrives.
+        subtitle={
+          [registerInit.till?.registerName, registerInit.till?.name].filter(Boolean).join(' · ') ||
+          (registerInit.state === 'loading' ? '\u00a0' : '')
+        }
         showSegments={user?.role !== 'CASHIER'}
       />
 
       {isInitializing ? (
         <>
-          {registerInit.state === 'loading' && (
-            <div className="h-full flex items-center justify-center text-sm text-gray-500">Loading till…</div>
-          )}
+          {registerInit.state === 'loading' &&
+            (phone ? (
+              <div className="min-h-0 flex-1 overflow-hidden">
+                <TillSkeleton />
+              </div>
+            ) : (
+              <div className="h-full flex items-center justify-center text-sm text-gray-500">Loading till…</div>
+            ))}
 
           {registerInit.state === 'needsRegisterSelection' && (
             <RegisterSelectPrompt
@@ -966,7 +998,13 @@ const CashierDashboard = () => {
           <main
             className={`flex-1 p-4 overflow-auto ${activeTab === 'quickshop' ? 'max-md:p-0 lg:overflow-hidden lg:p-0' : ''}`}
           >
-            {renderTabContent()}
+            {/* The same wrapper at every width: turning the phone must not rebuild the tab and lose its picks. */}
+            <div
+              key={activeTab}
+              className={`max-md:animate-screen-in motion-reduce:!animate-none ${activeTab === 'quickshop' ? 'lg:h-full lg:min-h-0' : ''}`}
+            >
+              {renderTabContent()}
+            </div>
           </main>
           {phone && activeTab === 'quickshop' && (
             <PhoneBasketBar totals={cartTotals} onViewCart={() => setCartOpen(true)} onCheckout={handleCheckout} />

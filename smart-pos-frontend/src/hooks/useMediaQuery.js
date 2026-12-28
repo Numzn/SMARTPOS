@@ -6,6 +6,9 @@ export const PHONE_QUERY = '(max-width: 767px)';
 export const isPhoneScreen = () =>
   typeof window !== 'undefined' && Boolean(window.matchMedia?.(PHONE_QUERY).matches);
 
+export const prefersReducedMotion = () =>
+  typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
 // Lets a component branch its rendered DOM structure (not just CSS) on the
 // current breakpoint — e.g. the sidebar's persisted rail-collapsed flag must
 // only ever visually collapse on desktop, never the mobile drawer, and pure

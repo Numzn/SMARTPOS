@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronRight, FilePlus, Receipt, RotateCcw } from 'lucide-react';
 import Modal from '../ui/Modal';
+import { ListSkeleton } from '../ui/PageLoading';
 import { getSaleStatusBadge } from '../../api/salesApi';
 
 const ACTION = 'flex w-full items-center justify-center gap-2 rounded-lg border py-3 text-[15px] font-medium';
@@ -24,7 +25,7 @@ const PhoneSalesList = ({
     setSale(null);
   };
 
-  if (loading) return <p className="py-10 text-center text-sm text-gray-500">Loading sales…</p>;
+  if (loading) return <ListSkeleton />;
   if (!sales.length) {
     return <p className="py-10 text-center text-sm text-gray-500">No sales match your search or filter.</p>;
   }

@@ -228,15 +228,45 @@ export function useScanPipeline({ products, usingMockData, syncScan, onLocalTxnI
   // Single-consumer serialization: every ingest chains onto the same promise,
   // so two scans can never be mid-processing at once — the entire mechanism
   // that proves ordering survives a rapid-fire burst.
+  const holdsRef = useRef(0);
+  const goneRef = useRef(false);
+  useEffect(() => {
+    goneRef.current = false;
+    return () => {
+      goneRef.current = true;
+    };
+  }, []);
+
   const ingest = useCallback(
     (rawInput) => {
-      queueRef.current = queueRef.current.then(() => processOne(rawInput)).catch((err) => {
-        console.error('Scan pipeline error:', err);
-      });
+      const held = holdsRef.current > 0;
+      queueRef.current = queueRef.current
+        .then(() => {
+          // Added while the cart was still coming back, and the screen has since been left: going on
+          // would start a second cart and till session that nothing ever reads.
+          if (held && goneRef.current) return undefined;
+          return processOne(rawInput);
+        })
+        .catch((err) => {
+          console.error('Scan pipeline error:', err);
+        });
       return queueRef.current;
     },
     [processOne]
   );
+
+  /** Makes new items wait for `promise` (an unfinished cart being restored) before they are added. */
+  const holdUntil = useCallback((promise) => {
+    holdsRef.current += 1;
+    queueRef.current = queueRef.current
+      .then(() => promise)
+      .catch((err) => {
+        console.error('Cart restore failed:', err);
+      })
+      .then(() => {
+        holdsRef.current -= 1;
+      });
+  }, []);
 
   const ingestProduct = useCallback(
     (product) => ingest({ rawToken: product.barcode || product.sku || product.id, product }),
@@ -328,6 +358,7 @@ export function useScanPipeline({ products, usingMockData, syncScan, onLocalTxnI
     ingestProduct,
     ingestBarcode,
     recoverTransaction,
+    holdUntil,
     applyReversal,
     clearTransaction,
     awaitSync,

@@ -14,24 +14,25 @@ import PlatformLayout from './components/platform/PlatformLayout';
 // load at exactly the wrong moment.
 import CashierPage from './pages/CashierPage';
 import Dashboard from './components/dashboard/Dashboard';
+import { screens } from './lib/screens';
 
 // Lazy: back-office screens most users never open in a given session. These
 // carry the bulk of the bundle (report tabs, purchasing, admin) and are always
 // reached by deliberate navigation, where a brief load is acceptable.
-const ProductsPage = lazy(() => import('./pages/ProductsPage'));
-const InventoryPage = lazy(() => import('./pages/InventoryPage'));
-const ReportsPage = lazy(() => import('./components/reports/ReportsPage'));
-const SalesPage = lazy(() => import('./components/sales/SalesPage'));
-const SettingsPage = lazy(() => import('./pages/SettingsPage'));
-const DevicesPage = lazy(() => import('./pages/DevicesPage'));
-const UsersPage = lazy(() => import('./pages/UsersPage'));
-const CashRegisterPage = lazy(() => import('./pages/CashRegisterPage'));
-const CustomersPage = lazy(() => import('./pages/CustomersPage'));
-const SuppliersPage = lazy(() => import('./pages/SuppliersPage'));
-const PurchaseOrdersPage = lazy(() => import('./pages/PurchaseOrdersPage'));
-const ZraSyncPage = lazy(() => import('./pages/ZraSyncPage'));
-const AuditLogPage = lazy(() => import('./pages/AuditLogPage'));
-const RolesPage = lazy(() => import('./pages/RolesPage'));
+const ProductsPage = lazy(screens['/products']);
+const InventoryPage = lazy(screens['/inventory']);
+const ReportsPage = lazy(screens['/reports']);
+const SalesPage = lazy(screens['/sales']);
+const SettingsPage = lazy(screens['/settings']);
+const DevicesPage = lazy(screens['/devices']);
+const UsersPage = lazy(screens['/users']);
+const CashRegisterPage = lazy(screens['/cash-register']);
+const CustomersPage = lazy(screens['/customers']);
+const SuppliersPage = lazy(screens['/suppliers']);
+const PurchaseOrdersPage = lazy(screens['/purchasing']);
+const ZraSyncPage = lazy(screens['/zra-sync']);
+const AuditLogPage = lazy(screens['/audit']);
+const RolesPage = lazy(screens['/roles']);
 
 // NUMZ platform administration and the public registration / invitation pages.
 const PlatformDashboardPage = lazy(() => import('./pages/platform/PlatformDashboardPage'));
@@ -39,7 +40,7 @@ const PlatformCustomersPage = lazy(() => import('./pages/platform/PlatformCustom
 const PlatformCustomerDetailPage = lazy(() => import('./pages/platform/PlatformCustomerDetailPage'));
 const PlatformNewCustomerPage = lazy(() => import('./pages/platform/PlatformNewCustomerPage'));
 const PlatformRegistrationsPage = lazy(() => import('./pages/platform/PlatformRegistrationsPage'));
-const AccountPage = lazy(() => import('./pages/AccountPage'));
+const AccountPage = lazy(screens['/account']);
 const PlatformAuditPage = lazy(() => import('./pages/platform/PlatformAuditPage'));
 const PlatformEmailsPage = lazy(() => import('./pages/platform/PlatformEmailsPage'));
 const RegisterCustomerPage = lazy(() => import('./pages/public/RegisterCustomerPage'));
@@ -58,7 +59,7 @@ function HomeRedirect() {
 function App() {
   return (
     <AuthProvider>
-      <Router future={{ v7_relativeSplatPath: true }}>
+      <Router future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
         <div className="min-h-screen bg-surface">
           <Routes>
             {/* Public Routes */}

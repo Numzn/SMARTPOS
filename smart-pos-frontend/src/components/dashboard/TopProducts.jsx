@@ -7,10 +7,6 @@ const TopProducts = ({ data, isLoading }) => {
 
   const formatNumber = (num) => new Intl.NumberFormat('en-ZM').format(num ?? 0);
 
-  if (isLoading) {
-    return <div className="panel h-48 animate-pulse bg-gray-100" />;
-  }
-
   const list = data?.length ? data : [];
 
   return (
@@ -21,7 +17,7 @@ const TopProducts = ({ data, isLoading }) => {
       </div>
       <div className="panel-body">
         {list.length === 0 ? (
-          <p className="text-xs text-gray-500 text-center py-6">No product data</p>
+          <p className="text-xs text-gray-500 text-center py-6">{isLoading ? '…' : 'No product data'}</p>
         ) : (
           <div className="space-y-2">
             {list.map((product, index) => (

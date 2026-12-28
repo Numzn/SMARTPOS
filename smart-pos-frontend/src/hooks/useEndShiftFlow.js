@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { shiftApi } from '../services/shiftService';
+import { forgetTill, recall, useKeep } from '../lib/screenCache';
 
 /**
  * The single implementation of "how a shift gets ended" — used by
@@ -15,13 +16,14 @@ import { shiftApi } from '../services/shiftService';
  * expected cash or variance; that only exists for whoever reconciles it.
  */
 export function useEndShiftFlow({ enabled = true, refreshKey } = {}) {
-  const [shift, setShift] = useState(null);
+  const [shift, setShift] = useState(() => (enabled ? recall('till:shift') ?? null : null));
   const [loading, setLoading] = useState(false);
   const [ending, setEnding] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [error, setError] = useState('');
   const [lastZNumber, setLastZNumber] = useState('');
   const [lastEndedShiftId, setLastEndedShiftId] = useState('');
+  const keepHere = useKeep();
 
   const refresh = useCallback(async () => {
     if (!enabled) {
@@ -31,13 +33,14 @@ export function useEndShiftFlow({ enabled = true, refreshKey } = {}) {
     setLoading(true);
     try {
       const current = await shiftApi.fetchCurrentShift();
+      keepHere('till:shift', current);
       setShift(current);
     } catch {
       setShift(null);
     } finally {
       setLoading(false);
     }
-  }, [enabled]);
+  }, [enabled, keepHere]);
 
   useEffect(() => {
     refresh();
@@ -62,6 +65,8 @@ export function useEndShiftFlow({ enabled = true, refreshKey } = {}) {
       setError('');
       try {
         const result = await shiftApi.endShift(endedShiftId, { approvalId });
+        // The till must not come back looking open.
+        forgetTill();
         setLastZNumber(result?.zNumber || '');
         // GET /shifts/current only ever returns an OPEN shift, so once this
         // ends there's no query permission model lets a Cashier use to find

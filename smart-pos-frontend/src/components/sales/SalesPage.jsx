@@ -8,6 +8,7 @@ import DebitNoteModal from './DebitNoteModal';
 import ReceiptViewModal from '../receipt/ReceiptViewModal';
 import PhoneSalesList from './PhoneSalesList';
 import { useIsPhone } from '../../hooks/useMediaQuery';
+import { recall, useKeptState } from '../../lib/screenCache';
 
 function saleMatchesSearch(sale, term) {
   const q = term.trim().toLowerCase();
@@ -37,8 +38,8 @@ const SalesPage = () => {
   const outlet = useOutletContext() || {};
   const headerSearch = outlet.headerSearch ?? '';
   const setHeaderSearch = outlet.setHeaderSearch;
-  const [sales, setSales] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [sales, setSales] = useKeptState('sales', []);
+  const [loading, setLoading] = useState(() => !recall('sales'));
   const [error, setError] = useState(null);
   const [statusFilter, setStatusFilter] = useState('all');
   const [localSearch, setLocalSearch] = useState('');
@@ -59,7 +60,7 @@ const SalesPage = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [setSales]);
 
   useEffect(() => {
     loadSales();
@@ -99,6 +100,9 @@ const SalesPage = () => {
       dateStyle: 'short',
       timeStyle: 'short',
     });
+
+  // Only a first visit waits: after that the last list shows while it refreshes.
+  const waiting = loading && !recall('sales');
 
   return (
     <div className="space-y-4">
@@ -174,7 +178,7 @@ const SalesPage = () => {
       {phone ? (
         <PhoneSalesList
           sales={filtered}
-          loading={loading}
+          loading={waiting}
           formatMoney={formatMoney}
           formatDate={formatDate}
           canViewReceipt={canViewReceipt}
@@ -199,22 +203,21 @@ const SalesPage = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-200">
-              {loading && (
+              {waiting && (
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-sm text-gray-500">
                     Loading sales…
                   </td>
                 </tr>
               )}
-              {!loading && filtered.length === 0 && (
+              {!waiting && filtered.length === 0 && (
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-sm text-gray-500">
                     No sales match your search or filter.
                   </td>
                 </tr>
               )}
-              {!loading &&
-                filtered.map((sale) => {
+              {filtered.map((sale) => {
                   const badge = getSaleStatusBadge(sale.status);
                   const expanded = expandedId === sale.id;
                   return (

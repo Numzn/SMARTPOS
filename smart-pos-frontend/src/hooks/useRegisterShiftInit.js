@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { shiftApi } from '../services/shiftService';
 import { getTillDevice } from '../lib/tillDevice';
+import { forget, keep, recall } from '../lib/screenCache';
 
 // Device-level, deliberately NOT keyed by userId — a till is a physical
 // station; the next cashier logging in on the same machine should find the
@@ -30,21 +31,27 @@ const RESOLVED_TILL_KEY = 'smartpos:resolvedTillId';
  *   'error'
  */
 export function useRegisterShiftInit({ enabled = true } = {}) {
-  const [state, setState] = useState('loading');
-  const [registers, setRegisters] = useState([]);
-  const [till, setTill] = useState(null);
-  const [shift, setShift] = useState(null);
-  const [currentCashier, setCurrentCashier] = useState(null);
+  // Coming back to the till shows it as it was left, while it checks again behind the screen.
+  const [left] = useState(() => (enabled ? recall('till:init') : undefined));
+  const [state, setState] = useState(left?.state ?? 'loading');
+  const [registers, setRegisters] = useState(left?.registers ?? []);
+  const [till, setTill] = useState(left?.till ?? null);
+  const [shift, setShift] = useState(left?.shift ?? null);
+  const [currentCashier, setCurrentCashier] = useState(left?.currentCashier ?? null);
   const [error, setError] = useState('');
   const [opening, setOpening] = useState(false);
   const [handingOver, setHandingOver] = useState(false);
+  // Bumped whenever a newer answer exists, so a slow check cannot overwrite it.
+  const run = useRef(0);
 
   const resolve = useCallback(async () => {
+    const mine = (run.current += 1);
+    const stale = () => mine !== run.current;
     if (!enabled) {
       setState('ready');
       return;
     }
-    setState('loading');
+    setState((now) => (now === 'error' ? 'loading' : now));
     setError('');
     try {
       // A shift the caller is already operating — a lingering legacy shift,
@@ -52,6 +59,7 @@ export function useRegisterShiftInit({ enabled = true } = {}) {
       // reloaded, or just got handed one) — always wins outright, no till
       // resolution needed at all.
       const current = await shiftApi.fetchCurrentShift();
+      if (stale()) return;
       if (current) {
         setShift(current);
         if (current.tillId) {
@@ -59,6 +67,7 @@ export function useRegisterShiftInit({ enabled = true } = {}) {
             shiftApi.fetchRegisters(),
             shiftApi.fetchCurrentCashier(current.id),
           ]);
+          if (stale()) return;
           setRegisters(registersData);
           setCurrentCashier(cashier);
           const owningTill = registersData.flatMap((r) => r.tills).find((t) => t.id === current.tillId);
@@ -74,6 +83,7 @@ export function useRegisterShiftInit({ enabled = true } = {}) {
       }
 
       const registersData = await shiftApi.fetchRegisters();
+      if (stale()) return;
       setRegisters(registersData);
       const allTills = registersData.flatMap((r) => r.tills.map((t) => ({ ...t, registerCode: r.code })));
 
@@ -95,6 +105,7 @@ export function useRegisterShiftInit({ enabled = true } = {}) {
       localStorage.setItem(RESOLVED_TILL_KEY, resolvedTill.id);
 
       const activeShift = await shiftApi.fetchShiftForTill(resolvedTill.id);
+      if (stale()) return;
       if (!activeShift) {
         setShift(null);
         setCurrentCashier(null);
@@ -104,6 +115,7 @@ export function useRegisterShiftInit({ enabled = true } = {}) {
 
       setShift(activeShift);
       const cashier = await shiftApi.fetchCurrentCashier(activeShift.id);
+      if (stale()) return;
       setCurrentCashier(cashier);
       // fetchCurrentShift() above already returns any shift where *this*
       // user is the current ShiftCashier (or the legacy opener) — reaching
@@ -111,6 +123,7 @@ export function useRegisterShiftInit({ enabled = true } = {}) {
       // is operating it, whether or not their ShiftCashier row resolves.
       setState('blockedOtherCashier');
     } catch (err) {
+      if (stale()) return;
       setError(err?.data?.error || err.message || 'Failed to resolve register/till');
       setState('error');
     }
@@ -120,13 +133,21 @@ export function useRegisterShiftInit({ enabled = true } = {}) {
     resolve();
   }, [resolve]);
 
+  useEffect(() => {
+    if (!enabled || state === 'loading') return;
+    if (state === 'error') forget('till:init');
+    else keep('till:init', { state, registers, till, shift, currentCashier });
+  }, [enabled, state, registers, till, shift, currentCashier]);
+
   const selectTill = useCallback((selected) => {
     localStorage.setItem(RESOLVED_TILL_KEY, selected.id);
     setTill(selected);
+    setState('loading');
     resolve();
   }, [resolve]);
 
   const forgetTill = useCallback(() => {
+    run.current += 1;
     localStorage.removeItem(RESOLVED_TILL_KEY);
     setTill(null);
     setState('needsRegisterSelection');
@@ -139,6 +160,7 @@ export function useRegisterShiftInit({ enabled = true } = {}) {
       setError('');
       try {
         const opened = await shiftApi.openShiftForTill({ tillId: till.id, declaredOpeningCash, notes });
+        run.current += 1;
         setShift(opened);
         setState('ready');
       } catch (err) {

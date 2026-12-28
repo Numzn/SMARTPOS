@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { Menu, Search, Bell, ChevronLeft } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
@@ -8,6 +8,7 @@ import { DASHBOARD_ITEM, NAV_SECTIONS } from './navItems';
 import Sidebar from './Sidebar';
 import PhoneNav, { phoneTabs } from './PhoneNav';
 import PhoneToast from './PhoneToast';
+import { prefetchScreens } from '../../lib/screens';
 import { useIsPhone } from '../../hooks/useMediaQuery';
 import ConnectionBanner from './ConnectionBanner';
 import IdleLockGuard from '../auth/LockScreen';
@@ -52,6 +53,23 @@ const MainLayout = () => {
       : allItems.find((item) => item.href === location.pathname)?.name || 'Smart POS';
   const isTabScreen = phoneTabs(permissions.canAccess, user).some((tab) => tab.to === location.pathname);
   const goBack = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate('/'));
+
+  // Fetch the screens this person can open before they are asked for: the old one stays up until the new one is here.
+  const reachable = visibleSections.flatMap((section) => section.items.map((item) => item.href)).join(' ');
+  useEffect(() => prefetchScreens([...reachable.split(' '), '/account']), [reachable]);
+
+  // Each screen keeps its own place; without this a new screen opens wherever the last one was scrolled.
+  const mainRef = useRef(null);
+  const places = useRef(new Map());
+  useLayoutEffect(() => {
+    const main = mainRef.current;
+    if (!main) return undefined;
+    const path = location.pathname;
+    main.scrollTop = places.current.get(path) ?? 0;
+    const note = () => places.current.set(path, main.scrollTop);
+    main.addEventListener('scroll', note, { passive: true });
+    return () => main.removeEventListener('scroll', note);
+  }, [location.pathname]);
 
   useEffect(() => {
     setHeaderSearch('');
@@ -149,19 +167,26 @@ const MainLayout = () => {
         )}
 
         <main
+          ref={mainRef}
           className={`flex-1 min-h-0 ${
             isCashierRoute ? 'overflow-hidden p-0' : 'overflow-y-auto p-4 max-md:p-3'
           }`}
         >
           <Suspense fallback={<RouteFallback />}>
-            <Outlet
-              context={{
-                openSidebar: () => setSidebarOpen(true),
-                headerSearch,
-                setHeaderSearch,
-                zraStatus,
-              }}
-            />
+            {/* Keyed by address so each screen eases in on a phone. */}
+            <div
+              key={location.pathname}
+              className={`max-md:animate-screen-in motion-reduce:!animate-none ${isCashierRoute ? 'h-full' : ''}`}
+            >
+              <Outlet
+                context={{
+                  openSidebar: () => setSidebarOpen(true),
+                  headerSearch,
+                  setHeaderSearch,
+                  zraStatus,
+                }}
+              />
+            </div>
           </Suspense>
         </main>
         {phone && (

@@ -411,7 +411,7 @@ const CheckoutModal = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 max-md:p-0">
-      <div className="w-full max-w-2xl panel bg-white overflow-hidden max-md:flex max-md:h-full max-md:max-w-none max-md:flex-col max-md:rounded-none max-md:border-0 max-md:pt-[env(safe-area-inset-top)]">
+      <div className="w-full max-w-2xl panel bg-white overflow-hidden max-md:animate-sheet-up motion-reduce:!animate-none max-md:flex max-md:h-full max-md:max-w-none max-md:flex-col max-md:rounded-none max-md:border-0 max-md:pt-[env(safe-area-inset-top)]">
         {/* Header */}
         <div className="panel-header flex items-center justify-between">
           <div>

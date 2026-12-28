@@ -9,10 +9,6 @@ const PaymentMethods = ({ data, isLoading }) => {
     bank: 'Bank transfer',
   };
 
-  if (isLoading) {
-    return <div className="panel h-32 animate-pulse bg-gray-100" />;
-  }
-
   const entries = Object.entries(data || {});
 
   return (
@@ -23,7 +19,7 @@ const PaymentMethods = ({ data, isLoading }) => {
       </div>
       <div className="panel-body space-y-3">
         {entries.length === 0 ? (
-          <p className="text-xs text-gray-500 text-center py-4">No payment data</p>
+          <p className="text-xs text-gray-500 text-center py-4">{isLoading ? '…' : 'No payment data'}</p>
         ) : (
           entries.map(([method, percentage]) => (
             <div key={method}>

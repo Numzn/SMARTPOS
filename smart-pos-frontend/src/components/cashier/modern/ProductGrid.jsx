@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Search, Package, AlertCircle, ChevronDown, Check, Filter, Plus, SlidersHorizontal } from 'lucide-react';
 import Modal from '../../ui/Modal';
 import { getCashierStockStatus, isProductLowStock, isProductRegisteredForSale } from '../../../utils/productUtils';
+import { TillSkeleton } from '../../ui/PageLoading';
 
 const AVAILABILITY_VIEWS = [
   { id: 'inStock', label: 'In Stock' },
@@ -131,6 +132,8 @@ const ProductGrid = ({
       minimumFractionDigits: 2
     }).format(amount);
   };
+
+  if (isLoading && phone) return <TillSkeleton />;
 
   if (isLoading) {
     return (

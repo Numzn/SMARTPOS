@@ -23,17 +23,21 @@ import {
   navigateToInventory,
   getSavedProductFromResult
 } from '../utils/productUtils';
+import { recall, useKeptState } from '../lib/screenCache';
+import PageLoading from '../components/ui/PageLoading';
 
 const ProductsPage = () => {
   const zraOff = useOutletContext()?.zraStatus === 'off';
   const phone = useIsPhone();
   const [toolsOpen, setToolsOpen] = useState(false);
-  const [products, setProducts] = useState([]);
-  const [categories, setCategories] = useState([]);
-  const [inventory, setInventory] = useState([]);
+  const [products, setProducts] = useKeptState('products:list', []);
+  const [categories, setCategories] = useKeptState('products:categories', []);
+  const [inventory, setInventory] = useKeptState('products:inventory', []);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterBy, setFilterBy] = useState('all');
-  const [loading, setLoading] = useState(true);
+  // Only a first visit waits, and for all of it: a list ahead of its stock would read as sold out.
+  const [loading, setLoading] = useState(() => !(recall('products:list') && recall('products:inventory')));
+  const [deleting, setDeleting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -190,7 +194,7 @@ const ProductsPage = () => {
     const productName = productToDelete ? productToDelete.name : 'this product';
     
     if (window.confirm(`Are you sure you want to delete "${productName}"? This action cannot be undone and will remove all related inventory and stock data.`)) {
-      setLoading(true);
+      setDeleting(true);
       try {
         const result = await productApi.deleteProduct(productId);
         await refreshCatalog(); // Refresh the product list and its stock
@@ -208,7 +212,7 @@ const ProductsPage = () => {
           notify(`Error deleting product: ${error.message}`);
         }
       } finally {
-        setLoading(false);
+        setDeleting(false);
       }
     }
   };
@@ -333,11 +337,7 @@ const ProductsPage = () => {
   const filteredProducts = getFilteredProducts();
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-      </div>
-    );
+    return <PageLoading />;
   }
 
   return (
@@ -548,6 +548,12 @@ const ProductsPage = () => {
               notice={scanNote}
               getInventoryInfo={getInventoryInfoForProduct}
             />
+      {/* The list stays where it is while a delete runs, but cannot be pressed again. */}
+      {deleting && (
+        <div role="status" aria-label="Deleting" className="fixed inset-0 z-40 !mt-0 flex items-center justify-center bg-white/50">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+        </div>
+      )}
           </div>
         );
       };

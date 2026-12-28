@@ -23,17 +23,19 @@ import { productApi } from '../services/productService';
 import { apiFetch } from '../lib/apiClient';
 import StatCard from '../components/ui/StatCard';
 import { useBackToClose } from '../hooks/useBackToClose';
+import { recall, useKeptState } from '../lib/screenCache';
+import PageLoading from '../components/ui/PageLoading';
 
 const InventoryPage = () => {
   const phone = useIsPhone();
   const [showStockTake, setShowStockTake] = useState(false);
   const [ioError, setIoError] = useState('');
 
-  const [inventory, setInventory] = useState([]);
-  const [products, setProducts] = useState([]);
+  const [inventory, setInventory] = useKeptState('inventory:items', []);
+  const [products, setProducts] = useKeptState('inventory:products', []);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterBy, setFilterBy] = useState('all');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !recall('inventory:items'));
   const [showAdjustModal, setShowAdjustModal] = useState(false);
   const [showReceiveModal, setShowReceiveModal] = useState(false);
   const [selectedItem, setSelectedItem] = useState(null);
@@ -49,7 +51,7 @@ const InventoryPage = () => {
     batchNumber: '',
     expiryDate: ''
   });
-  const [expiryAlerts, setExpiryAlerts] = useState([]);
+  const [expiryAlerts, setExpiryAlerts] = useKeptState('inventory:expiry', []);
   const [showExpiryModal, setShowExpiryModal] = useState(false);
   useBackToClose(showAdjustModal, () => setShowAdjustModal(false));
   useBackToClose(showReceiveModal, () => setShowReceiveModal(false));
@@ -203,12 +205,8 @@ const InventoryPage = () => {
   const expiringItemsCount = inventory.filter(item => item.expiryAlerts?.hasExpiringItems).length;
   const totalValue = inventory.reduce((sum, item) => sum + item.totalValue, 0);
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-      </div>
-    );
+  if (loading && !inventory.length) {
+    return <PageLoading />;
   }
 
   return (

@@ -48,9 +48,18 @@ export default {
       },
       keyframes: {
         'sheet-up': { from: { transform: 'translateY(100%)' }, to: { transform: 'translateY(0)' } },
+        'sheet-down': { from: { transform: 'translateY(0)' }, to: { transform: 'translateY(100%)' } },
+        'fade-in': { from: { opacity: 0 }, to: { opacity: 1 } },
+        'fade-out': { from: { opacity: 1 }, to: { opacity: 0 } },
+        // Ends with no transform at all, so pop-ups inside a screen still sit against the window.
+        'screen-in': { from: { opacity: 0, transform: 'translateY(8px)' }, to: { opacity: 1, transform: 'none' } },
       },
       animation: {
-        'sheet-up': 'sheet-up .22s ease-out',
+        'sheet-up': 'sheet-up .26s cubic-bezier(.32,.72,0,1)',
+        'sheet-down': 'sheet-down .2s ease-in forwards',
+        'fade-in': 'fade-in .2s ease-out',
+        'fade-out': 'fade-out .2s ease-in forwards',
+        'screen-in': 'screen-in .2s cubic-bezier(.32,.72,0,1)',
       },
     },
   },
