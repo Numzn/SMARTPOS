@@ -881,7 +881,9 @@ const CashierDashboard = () => {
   };
 
   const renderGate = () => {
-    const { state, till, tills, lastTurn, toCount, error, backToTills, canChangeTill } = registerInit;
+    const { state, till, tills, toCount, error, backToTills, canChangeTill } = registerInit;
+    // A count still to do already says who ended the shift.
+    const lastTurn = toCount.some((c) => c.endedBy) ? null : registerInit.lastTurn;
     if (state === 'loading') {
       if (!phone) {
         return <div className="h-full flex items-center justify-center text-sm text-gray-500">Loading till…</div>;

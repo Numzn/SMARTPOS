@@ -8,6 +8,7 @@ const shiftApi = {
   openShiftForTill: vi.fn(),
   submitDeclaration: vi.fn(),
   endShift: vi.fn(),
+  closeShift: vi.fn(),
   fetchShiftTransactions: vi.fn(),
 };
 let user;
@@ -115,15 +116,43 @@ describe('a cashier on the till', () => {
     localStorage.setItem('smartpos:resolvedTillId', 't1');
     sell(alice);
     expect(await screen.findByText('Bread Loaf')).toBeInTheDocument();
+    const lastTurn = { reason: 'ENDED_BY_OTHER', tillName: 'Till 1', by: 'Boss', at: now() };
     shiftApi.fetchMyTill.mockResolvedValue({
       current: null,
       toCount: [{ shiftId: 's1', tillName: 'Till 1', endedAt: now(), endedBy: 'Boss' }],
-      lastTurn: { reason: 'ENDED_BY_OTHER', tillName: 'Till 1', by: 'Boss', at: now() },
+      lastTurn,
     });
     await lookAgain();
-    expect(await screen.findByText(/^Boss ended your shift on Till 1 at/)).toBeInTheDocument();
+    expect(await screen.findByText('Count the cash from Till 1')).toBeInTheDocument();
+    expect(screen.getAllByText(/Boss ended your shift/)).toHaveLength(1); // said once
     expect(screen.queryByText('Bread Loaf')).toBeNull();
     expect(screen.getByText('Opening Cash')).toBeInTheDocument();
+
+    // Counted by somebody else meanwhile: who ended it is still worth knowing.
+    shiftApi.fetchMyTill.mockResolvedValue({ current: null, toCount: [], lastTurn });
+    await lookAgain();
+    expect(await screen.findByText(/^Boss ended your shift on Till 1 at/)).toBeInTheDocument();
+  });
+
+  it('ending and counting in one go leaves nothing behind asking for the count', async () => {
+    const owner = { ...admin, isOwner: true };
+    const mine = { ...on.current, cashier: owner, you: { mine: true, end: 'OWNER_ALONE' } };
+    shiftApi.fetchMyTill.mockResolvedValue({ ...off, current: mine });
+    sell(owner, '/cashier?tab=tools');
+    fireEvent.click(await screen.findByRole('button', { name: 'End Shift' }));
+    // The server owes a count until it has one, whenever it is asked.
+    let state = { ...off, current: mine };
+    const ended = { shiftId: 's1', tillName: 'Till 1', endedAt: now(), endedBy: null };
+    shiftApi.fetchMyTill.mockImplementation(async () => state);
+    shiftApi.endShift.mockImplementation(async () => { state = { ...off, toCount: [ended] }; return { zNumber: 'Z-1', endMode: 'OWNER_ALONE' }; });
+    shiftApi.submitDeclaration.mockImplementation(async () => { state = off; });
+    shiftApi.closeShift.mockResolvedValue({ variance: 0 });
+    fireEvent.change(await screen.findByLabelText(/^Cash counted in the drawer/), { target: { value: '100' } });
+    fireEvent.change(screen.getByLabelText(/^Your PIN or password/), { target: { value: 'secret' } });
+    fireEvent.click(screen.getByRole('button', { name: 'End shift' }));
+    expect(await screen.findByText('Your shift is ended, counted and checked (Z-1).')).toBeInTheDocument();
+    expect(await screen.findByText("You're not on a till")).toBeInTheDocument();
+    expect(screen.queryByText(/^Count the cash from/)).toBeNull();
   });
 
   it('S6: a count put off is asked for again, here, until it is done', async () => {

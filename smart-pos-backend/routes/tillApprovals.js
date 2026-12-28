@@ -30,8 +30,8 @@ router.get('/discount-policy', authenticateToken, async (req, res) => {
 });
 
 /**
- * GET /api/till/approvers — id+name only (no email, no other fields) of
- * active users eligible to approve a till action. GET /api/users is
+ * GET /api/till/approvers — id, name, role and whether they have a PIN (no
+ * email, never the PIN) of active users eligible to approve a till action. GET /api/users is
  * ADMIN-only, but any cashier needs to find "who can I ask to approve
  * this" at the till — this is the minimal, low-privilege lookup for that,
  * not a general user directory.
@@ -41,7 +41,8 @@ router.get('/approvers', authenticateToken, async (req, res) => {
     // Only people who work for THIS business, by the role they hold in it, and
     // never the person asking: nobody signs off their own request.
     const people = await listStaff({ roles: APPROVER_ROLES, excludeUserId: req.user.userId });
-    res.json({ approvers: people.map(({ id, name, role }) => ({ id, name, role })) });
+    // `hasPin`: they sign with it, so somebody who has none yet should not be picked.
+    res.json({ approvers: people.map(({ id, name, role, hasPin }) => ({ id, name, role, hasPin })) });
   } catch (error) {
     console.error('Error listing approvers:', error.message);
     res.status(500).json({ error: 'Failed to list approvers' });

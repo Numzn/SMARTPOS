@@ -191,6 +191,7 @@ describe('POST/GET/PATCH/DELETE /api/till/sessions, POST /api/till/approvals', (
   it('GET /approvers lists active SUPERVISOR/MANAGER/ADMIN by name only, excludes cashiers', async () => {
     const cashier = await createTestUser({ role: 'CASHIER' });
     const supervisor = await createTestUser({ role: 'SUPERVISOR', name: 'Test Supervisor' });
+    const manager = await createTestUser({ role: 'MANAGER', name: 'Manager With A Pin', pinHash: await bcrypt.hash('4321', 4) });
     const inactiveManager = await createTestUser({ role: 'MANAGER', name: 'Inactive Manager', isActive: false });
     await createTestUser({ role: 'CASHIER', name: 'Another Cashier' });
 
@@ -203,7 +204,10 @@ describe('POST/GET/PATCH/DELETE /api/till/sessions, POST /api/till/approvals', (
     expect(ids).toContain(supervisor.id);
     expect(ids).not.toContain(cashier.id);
     expect(ids).not.toContain(inactiveManager.id);
-    expect(res.body.approvers[0]).not.toHaveProperty('email');
+    // Whether they have a PIN to sign with, and nothing else about them: no email, never the PIN's hash.
+    const sent = Object.fromEntries(res.body.approvers.map((a) => [a.id, a]));
+    expect(sent[supervisor.id]).toEqual({ id: supervisor.id, name: 'Test Supervisor', role: 'SUPERVISOR', hasPin: false });
+    expect(sent[manager.id]).toEqual({ id: manager.id, name: 'Manager With A Pin', role: 'MANAGER', hasPin: true });
   });
 
   it('POST /approvals rejects self-approval at the HTTP layer (requesterUserId threaded from the authenticated caller)', async () => {

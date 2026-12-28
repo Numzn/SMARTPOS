@@ -208,6 +208,21 @@ describe('everybody else needs a second person', () => {
     expect(await screen.findByText(/Nobody else here can sign this off/)).toBeInTheDocument();
   });
 
+  it('people without a PIN cannot be picked, and with nobody left who can sign there is another way', async () => {
+    till.fetchApprovers.mockResolvedValue({
+      approvers: [{ id: 'grace', name: 'Grace', role: 'ADMIN', hasPin: false }, { id: 'boss', name: 'Boss', role: 'MANAGER', hasPin: true }],
+    });
+    const { unmount } = open(mine('SECOND_PERSON'));
+    expect(await screen.findByRole('option', { name: 'Grace (ADMIN), no PIN yet' })).toBeDisabled();
+    expect(screen.getByLabelText('Supervisor')).toHaveValue('boss'); // the only one who can
+    expect(screen.queryByText(/has a PIN yet/)).toBeNull();
+    unmount();
+
+    till.fetchApprovers.mockResolvedValue({ approvers: [{ id: 'grace', name: 'Grace', role: 'ADMIN', hasPin: false }] });
+    open(mine('SECOND_PERSON'));
+    expect(await screen.findByText(/^Nobody who could sign this off has a PIN yet\..*from their own device: Sell/)).toBeInTheDocument();
+  });
+
   it('whoever worked it earlier but is not on it now is not asked to count it', async () => {
     permissions = ['shifts:operate', 'shifts:reconcile'];
     open(shift('SECOND_PERSON'));

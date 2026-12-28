@@ -100,8 +100,9 @@ const Buttons = ({ saving, onCancel, onEnd, label = 'End shift' }) => (
  *  - OWNER_ALONE:   the owner finishing alone. Counted here, it is checked too.
  *  - SECOND_PERSON: another supervisor, manager or admin signs it off.
  *
- * The count can always wait. `onEnded` is called as soon as the shift is over,
- * while the count may still be on screen, so nobody goes on selling behind it.
+ * The count can always wait. `onEnded` is called once the shift is over, while
+ * the count may still be on screen, so nobody goes on selling behind it, and
+ * again once it is counted.
  * `onClose(text)` gives the screen behind a line to show, or nothing when it
  * was called off. Whoever ends it sees no cash figures unless they may.
  */
@@ -176,20 +177,18 @@ const EndShiftSheet = ({ shift, onEnded, onClose }) => {
         credential: form.credential,
         reason: mode === 'LEFT_SHIFT' ? reasonIn(form) : undefined,
       });
+      const problem =
+        count !== null &&
+        (await shiftApi.submitDeclaration(shift.id, { declaredTotal: count }).then(() => null, (err) => err));
+      // After the count: the screen behind looks again now, and must not ask for what was just entered.
       over(ended);
-      if (count === null) {
-        notCounted(ended);
-        return;
-      }
-      try {
-        await shiftApi.submitDeclaration(shift.id, { declaredTotal: count });
-      } catch (err) {
+      if (count === null) notCounted(ended);
+      else if (!problem) await counted(ended);
+      else {
         // The shift is over, so only the count is asked for again.
-        setCountProblem(`The shift is ended, but the count was not saved. ${refusal(err, '')}`.trim());
+        setCountProblem(`The shift is ended, but the count was not saved. ${refusal(problem, '')}`.trim());
         setStep('count');
-        return;
       }
-      await counted(ended);
     } catch (err) {
       if (!alreadyOver(err)) refused(err);
     } finally {
@@ -273,7 +272,10 @@ const EndShiftSheet = ({ shift, onEnded, onClose }) => {
         initialTotal={form.counted}
         initialError={countProblem}
         onClose={() => notCounted(result)}
-        onCounted={() => counted(result)}
+        onCounted={() => {
+          onEnded();
+          counted(result);
+        }}
       />
     </>
   );

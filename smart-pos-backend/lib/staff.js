@@ -48,7 +48,7 @@ async function staffMember(db, userId, tenantId = currentTenantId()) {
 
 /**
  * Active staff of the current business holding one of `roles`, as
- * [{ id, name, email, role }] ordered by name. For the small pick-lists a till
+ * [{ id, name, email, role, hasPin }] ordered by name. For the small pick-lists a till
  * needs ("who can approve this", "who can take over my shift").
  */
 async function listStaff({ roles, excludeUserId, tenantId = currentTenantId() }) {
@@ -59,10 +59,16 @@ async function listStaff({ roles, excludeUserId, tenantId = currentTenantId() })
       isActive: true,
       user: { isActive: true, ...(excludeUserId ? { id: { not: excludeUserId } } : {}) },
     },
-    include: { user: { select: { id: true, name: true, email: true, role: true } } },
+    include: { user: { select: { id: true, name: true, email: true, role: true, pinHash: true } } },
   });
   return rows
-    .map((m) => ({ id: m.user.id, name: m.user.name, email: m.user.email, role: roleOf(m, m.user.role) }))
+    .map(({ user, ...m }) => ({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: roleOf(m, user.role),
+      hasPin: Boolean(user.pinHash),
+    }))
     .filter((p) => roles.includes(p.role))
     .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
 }

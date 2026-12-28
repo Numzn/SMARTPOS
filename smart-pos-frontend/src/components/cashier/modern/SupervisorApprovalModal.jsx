@@ -23,6 +23,8 @@ const REVERSAL_REASON_CODES = [
  * `onApproved` may return a promise: this stays open until it settles, and shows
  * what went wrong if it fails.
  */
+const canSign = (person) => person.hasPin !== false;
+
 const SupervisorApprovalModal = ({ open, onClose, actionType, sessionId, target, itemLabel, onApproved }) => {
   const [approvers, setApprovers] = useState(null); // null until they are known
   const [approverUserId, setApproverUserId] = useState('');
@@ -42,8 +44,10 @@ const SupervisorApprovalModal = ({ open, onClose, actionType, sessionId, target,
     setApprovers(null);
     fetchApprovers()
       .then((res) => {
-        setApprovers(res.approvers || []);
-        if (res.approvers?.length === 1) setApproverUserId(res.approvers[0].id);
+        const people = res.approvers || [];
+        setApprovers(people);
+        const able = people.filter(canSign);
+        if (able.length === 1) setApproverUserId(able[0].id);
       })
       .catch((err) => setError(err?.data?.error || err.message || 'Could not find out who can approve this'));
   }, [open]);
@@ -105,10 +109,14 @@ const SupervisorApprovalModal = ({ open, onClose, actionType, sessionId, target,
       }
     >
       <div className="space-y-4">
-        {approvers?.length === 0 && (
+        {approvers && !approvers.some(canSign) && (
           <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded p-3">
-            Nobody else here can sign this off. It takes another supervisor, manager or admin, added under Users, with a
-            PIN of their own.
+            {approvers.length === 0
+              ? 'Nobody else here can sign this off. It takes another supervisor, manager or admin, added under Users, with a PIN of their own.'
+              : 'Nobody who could sign this off has a PIN yet. An admin can set one under Users.'}
+            {approvers.length > 0 &&
+              actionType === 'SHIFT_END' &&
+              ' Or they can end this shift from their own device: Sell, then “End this shift”.'}
           </p>
         )}
         <label className="block">
@@ -120,8 +128,8 @@ const SupervisorApprovalModal = ({ open, onClose, actionType, sessionId, target,
           >
             <option value="">Select who is approving…</option>
             {(approvers || []).map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name || a.id} ({a.role})
+              <option key={a.id} value={a.id} disabled={!canSign(a)}>
+                {a.name || a.id} ({a.role}){canSign(a) ? '' : ', no PIN yet'}
               </option>
             ))}
           </select>

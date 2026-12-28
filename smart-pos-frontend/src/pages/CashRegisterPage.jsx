@@ -16,6 +16,7 @@ import { forgetTill, recall, useKeptState } from '../lib/screenCache';
 import { shiftStatus } from '../lib/shiftReport';
 import { at, refusal, since } from '../lib/tillWords';
 import PageLoading from '../components/ui/PageLoading';
+import { SHEET_OVERLAY } from '../components/ui/Modal';
 
 /** One shift in a list: whose it is, then the till and a time, with what can be done about it on the right. */
 const ShiftRow = ({ shift, detail, children }) => (
@@ -424,7 +425,7 @@ const CashRegisterPage = () => {
       />
 
       {historyReport && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4 max-md:items-end max-md:p-0">
+        <div className={`fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4 ${SHEET_OVERLAY}`}>
           <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto space-y-2 max-md:max-h-[92dvh] max-md:rounded-t-2xl max-md:bg-surface max-md:p-2">
             <div className="flex justify-end gap-2">
               {canAdjust && historyReport.shift?.status === 'CLOSED' && historyReport.cash?.variance ? (

@@ -402,7 +402,9 @@ router.get('/handover-candidates', authenticateToken, requirePermission('shifts:
   try {
     const people = await listStaff({ roles: await rolesThatWorkATill(), excludeUserId: req.user.userId });
     const held = await tillsHeldBy(people.map((p) => p.id));
-    res.json({ candidates: people.map((p) => ({ ...p, onTill: held.get(p.id) ?? null })) });
+    res.json({
+      candidates: people.map(({ id, name, email, role }) => ({ id, name, email, role, onTill: held.get(id) ?? null })),
+    });
   } catch (error) {
     console.error('Error listing handover candidates:', error);
     res.status(500).json({ error: 'Failed to list handover candidates' });

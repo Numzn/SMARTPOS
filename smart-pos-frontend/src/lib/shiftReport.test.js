@@ -57,7 +57,7 @@ describe('what a shift report says around its figures', () => {
 
   it('N2: shows what was counted at each handover, and the difference only to those who may know it', () => {
     const h = { from: alice, to: brian, at: '2026-12-28T10:00:00Z', countedCash: 450 };
-    expect(handoverRows([{ ...h, difference: -5 }])[0][1]).toBe('K450.00 counted, is K5.00 short');
+    expect(handoverRows([{ ...h, difference: -5 }])[0][1]).toBe('K450.00 counted, K5.00 short');
     expect(handoverRows([{ ...h, difference: 0 }])[0][1]).toBe('K450.00 counted, matches');
     expect(handoverRows([h])[0]).toEqual([expect.stringMatching(/^Alice to Brian, /), 'K450.00 counted']);
   });

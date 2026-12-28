@@ -10,7 +10,8 @@ const SIZES = {
 };
 
 // On a phone a dialog is a sheet rising from the bottom edge, full width.
-export const SHEET_OVERLAY = 'max-md:items-end max-md:p-0';
+// `!mt-0`: a page that spaces its parts (space-y-*) would push this layer down and leave a strip of the page showing.
+export const SHEET_OVERLAY = '!mt-0 max-md:items-end max-md:p-0';
 export const SHEET_PANEL =
   'max-md:max-w-none max-md:rounded-b-none max-md:rounded-t-2xl max-md:max-h-[92dvh] max-md:animate-sheet-up motion-reduce:!animate-none';
 

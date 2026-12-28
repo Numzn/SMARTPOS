@@ -70,5 +70,5 @@ export function doneAlone({ endMode, checkMode }) {
 export const handoverRows = (handovers = []) =>
   handovers.map((h) => [
     `${h.from?.name || 'Somebody'} to ${h.to?.name || 'somebody'}, ${stamp(new Date(h.at))}`,
-    `${money(h.countedCash)} counted${h.difference == null ? '' : `, ${cashResult(h.difference)}`}`,
+    `${money(h.countedCash)} counted${h.difference == null ? '' : `, ${cashResult(h.difference).replace(/^is /, '')}`}`,
   ]);
