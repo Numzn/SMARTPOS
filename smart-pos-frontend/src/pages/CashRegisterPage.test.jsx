@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
-const names = ['fetchPendingReconciliation', 'fetchActiveTills', 'fetchTills', 'fetchShifts', 'fetchZReport', 'fetchShiftReport', 'endShift', 'closeShift', 'submitDeclaration'];
+const names = ['fetchPendingReconciliation', 'fetchActiveTills', 'fetchTills', 'fetchShifts', 'fetchZReport', 'fetchShiftReport', 'endShift', 'closeShift', 'submitDeclaration', 'createAdjustment'];
 const shiftApi = Object.fromEntries(names.map((n) => [n, vi.fn()]));
 let user;
 vi.mock('../services/shiftService', () => ({ shiftApi }));
@@ -106,5 +106,19 @@ describe('Cash Register', () => {
     expect(await screen.findByRole('dialog', { name: 'Count the cash' })).toBeInTheDocument();
     await waitFor(() => expect(shiftApi.fetchActiveTills).toHaveBeenCalledTimes(2));
     expect(screen.getByRole('dialog', { name: 'Count the cash' })).toBeInTheDocument();
+  });
+
+  it('explaining a difference opens on top of the report, not hidden behind it', async () => {
+    user = { ...manager, permissions: [...manager.permissions, 'shifts:adjust'] };
+    const closed = row(7, { status: 'CLOSED', closedAt: now, variance: -5, you: none });
+    shiftApi.fetchShifts.mockResolvedValue([closed]);
+    shiftApi.fetchShiftReport.mockResolvedValue({ shift: closed, cash: { expectedCash: 500, countedCash: 495, variance: -5 } });
+    render(<CashRegisterPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Report' }));
+    const report = await screen.findByText('Expected Cash in Drawer');
+    fireEvent.click(screen.getByRole('button', { name: 'Add Adjustment' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add Adjustment' });
+    // Both layers share a z-index, so the one that comes later in the page is on top.
+    expect(report.compareDocumentPosition(dialog) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

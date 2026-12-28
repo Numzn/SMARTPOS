@@ -415,15 +415,6 @@ const CashRegisterPage = () => {
         alone={reconcileTarget?.shift.you?.check === 'OWNER_ALONE'}
       />
 
-      <AddAdjustmentModal
-        show={!!adjustTarget}
-        onClose={() => setAdjustTarget(null)}
-        loading={saving}
-        onSubmit={handleAddAdjustment}
-        shiftLabel={adjustTarget?.shift?.shiftNumber || adjustTarget?.shift?.id}
-        variance={adjustTarget?.variance}
-      />
-
       {historyReport && (
         <div className={`fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4 ${SHEET_OVERLAY}`}>
           <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto space-y-2 max-md:max-h-[92dvh] max-md:rounded-t-2xl max-md:bg-surface max-md:p-2">
@@ -464,6 +455,16 @@ const CashRegisterPage = () => {
           onClose={() => setJournalShiftId(null)}
         />
       )}
+
+      {/* After the report it is opened from, so that it lies on top of it. */}
+      <AddAdjustmentModal
+        show={!!adjustTarget}
+        onClose={() => setAdjustTarget(null)}
+        loading={saving}
+        onSubmit={handleAddAdjustment}
+        shiftLabel={adjustTarget?.shift?.shiftNumber || adjustTarget?.shift?.id}
+        variance={adjustTarget?.variance}
+      />
     </div>
   );
 };
