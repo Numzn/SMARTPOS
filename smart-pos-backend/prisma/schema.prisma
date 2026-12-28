@@ -45,7 +45,9 @@ model User {
   approvalsGiven      SupervisorApproval[]
   zReportsWorked      ZReport[]            @relation("ZReportCashier")
   zReportsAuthorized  ZReport[]            @relation("ZReportAuthorizer")
+  zReportsEnded       ZReport[]            @relation("ZReportEnder")
   cashierDeclarations CashierDeclaration[]
+  countsDoneForThem   CashierDeclaration[] @relation("DeclarationCountedFor")
   shiftAdjustments    ShiftAdjustment[]
   shiftCashierTurns   ShiftCashier[]
   branchId            String?
@@ -1236,11 +1238,13 @@ model Till {
 // here in schema.prisma (Prisma has no filtered/WHERE unique constraint
 // syntax): migration 20260817065200_shift_active_user_branch_unique_index
 // creates `UNIQUE INDEX shifts_active_user_branch_key ON shifts (userId,
-// branchId) WHERE status IN ('OPEN','INITIALIZING')`. Because it has no
-// representation here, it is invisible to `prisma db push` and to any future
-// migration-history baseline reset — if you ever reset migration history,
-// this index must be re-added by hand. A missing index means a cashier can
-// end up with two simultaneous active shifts.
+// branchId) WHERE status IN ('OPEN','INITIALIZING')`, and migration
+// 20261228190000_till_rules narrows it to shifts with no till (`AND tillId IS
+// NULL`): on a till, userId is only who OPENED it, which is not who is on it.
+// Because it has no representation here, it is invisible to `prisma db push`
+// and to any future migration-history baseline reset — if you ever reset
+// migration history, this index must be re-added by hand. A missing index
+// means a cashier can end up with two simultaneous active shifts.
 //
 // Same story for openShiftForTill()'s till-based equivalent: migration
 // 20260824034905_shift_active_till_unique_index creates `UNIQUE INDEX
@@ -1274,6 +1278,7 @@ model Shift {
   countedCash    Float? // physical cash counted at close
   expectedCash   Float? // computed at close: float + cash sales - cash refunds + cashIn - cashOut - paidOut
   variance       Float? // countedCash - expectedCash (negative = short, positive = over)
+  checkMode      String? // SECOND_PERSON | OWNER_ALONE (the owner also worked or counted it); null on older shifts
   closingNotes   String?
 
   createdAt DateTime @default(now())
@@ -1314,7 +1319,11 @@ model Shift {
 // At most one row per shift may have endedAt: null at a time (the
 // currently-active cashier) — enforced by a partial unique index with no
 // schema.prisma representation, same pattern as shifts_active_user_branch_key
-// on the Shift model; see the migration that adds it.
+// on the Shift model; see the migration that adds it. A second one,
+// shift_cashiers_one_till_per_person ON shift_cashiers (tenantId, userId)
+// WHERE endedAt IS NULL (20261228190000_till_rules), means a person is on at
+// most one till of a business at a time. That is what lets "which till are you
+// on right now" have a single answer (lib/tillTurn.js).
 model ShiftCashier {
   id        String    @id @default(cuid())
   shiftId   String
@@ -1387,10 +1396,19 @@ model ZReport {
   authorizedByUserId   String // the Supervisor+/Manager+ whose PIN authorized the close
   // (or, for a backfilled report, whoever triggered the backfill)
   supervisorApprovalId String?  @unique // the consumed SHIFT_END ticket — proof of authorization.
-  // Null only for a backfilled report (a shift that reached
-  // PENDING_RECONCILIATION before this feature existed, and
+  // Null when one person ended it with their own PIN or password (endMode
+  // LEFT_SHIFT or OWNER_ALONE), and for a backfilled report (a shift that
+  // reached PENDING_RECONCILIATION before this feature existed, and
   // never went through the PIN-gated endShift() flow).
   backfilled           Boolean  @default(false)
+
+  // How the shift was ended (lib/shift.js:endShift); all null on older reports.
+  // SECOND_PERSON: someone else approved it. LEFT_SHIFT: an approver who never
+  // worked it ended it alone, and endReason says why. OWNER_ALONE: the owner
+  // ended a shift they worked themselves, with nobody else checking.
+  endMode       String?
+  endReason     String?
+  endedByUserId String?
   generatedAt          DateTime @default(now())
   shiftOpenedAt        DateTime
   shiftEndedAt         DateTime
@@ -1418,6 +1436,7 @@ model ZReport {
   shift        Shift               @relation(fields: [shiftId], references: [id])
   cashier      User                @relation("ZReportCashier", fields: [cashierUserId], references: [id])
   authorizedBy User                @relation("ZReportAuthorizer", fields: [authorizedByUserId], references: [id])
+  endedBy      User?               @relation("ZReportEnder", fields: [endedByUserId], references: [id])
   declaration  CashierDeclaration?
   adjustments  ShiftAdjustment[]
 
@@ -1457,10 +1476,13 @@ model CashierDeclaration {
   denominations    Json? // optional [{value, count}, ...] — nullable so a
   // deployment isn't forced into denomination-level
   // entry, but the shape exists without a future migration
+  expectedCash     Float? // HANDOVER only: what the drawer should have held at that moment
+  countedForUserId String? // CLOSING only: the cashier whose count this was, when someone else counted
 
   zReport    ZReport? @relation(fields: [zReportId], references: [id])
   shift      Shift    @relation(fields: [shiftId], references: [id])
   declaredBy User     @relation(fields: [declaredByUserId], references: [id])
+  countedFor User?    @relation("DeclarationCountedFor", fields: [countedForUserId], references: [id])
 
   // Owning merchant. Always stamped by the application (lib/tenantScope.js); the database has no default.
   tenantId String

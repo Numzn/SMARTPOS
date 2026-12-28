@@ -443,7 +443,7 @@ describe('Cash register / shift lifecycle', () => {
     expect(saleFromLegacy.registerId).toBeNull();
   });
 
-  it('checkout attribution falls back to the branch\'s active shift for a Cashier who never opens their own (shifts:recordMovement, not shifts:operate)', async () => {
+  it('a sale by somebody on no till never lands in another person\'s shift, even the only one open in the branch', async () => {
     const { createPendingSale } = saleFiscal;
     const opener = await createTestUser({ role: 'SUPERVISOR' });
     const shift = await openShift({ userId: opener.id, branchId: DEFAULT_BRANCH_CODE, openingFloat: 0 });
@@ -455,7 +455,8 @@ describe('Cash register / shift lifecycle', () => {
       branchId: DEFAULT_BRANCH_CODE,
       items: [{ productId: product.id, quantity: 1, price: 100 }],
     });
-    expect(sale.shiftId).toBe(shift.id);
+    expect(sale.shiftId).toBeNull();
+    expect((await prisma.shift.findUnique({ where: { id: shift.id }, include: { sales: true } })).sales).toHaveLength(0);
   });
 
   it('getOpenShiftForUser only returns the OPEN shift for that user+branch', async () => {

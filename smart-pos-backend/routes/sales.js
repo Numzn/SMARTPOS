@@ -11,6 +11,7 @@ const { refundSale, refundInclude } = require('../lib/saleRefund');
 const { debitNoteSale, debitNoteInclude } = require('../lib/saleDebitNote');
 const { authenticateToken, requirePermission } = require('../middleware/auth');
 const auditService = require('../services/auditService');
+const { sendError } = require('../lib/sendError');
 
 // Get sales (requires sales:read permission). A Cashier only ever sees their
 // own sales here — sales:read is also what lets them view their own till
@@ -78,7 +79,7 @@ router.get('/analytics/summary', authenticateToken, requirePermission('reports:r
  */
 router.post('/checkout', authenticateToken, requirePermission('sales:write'), async (req, res) => {
   try {
-    const outcome = await checkoutSale({ ...req.body, userId: req.user.userId });
+    const outcome = await checkoutSale({ ...req.body, userId: req.user.userId }, { requireTill: true });
 
     if (!outcome.success) {
       return res.status(422).json({
@@ -123,7 +124,7 @@ router.post('/checkout', authenticateToken, requirePermission('sales:write'), as
     });
   } catch (error) {
     console.error('Checkout error:', error);
-    res.status(error.status || 500).json({ error: error.message || 'Checkout failed', code: error.code === 'ZRA_NOT_CONFIGURED' ? error.code : undefined });
+    sendError(res, error, 'Checkout failed');
   }
 });
 
@@ -132,7 +133,8 @@ router.post('/checkout', authenticateToken, requirePermission('sales:write'), as
  */
 router.post('/:id/refund', authenticateToken, requirePermission('sales:refund'), async (req, res) => {
   try {
-    const outcome = await refundSale(req.params.id, req.body);
+    // Always the person signed in, never a name the request puts forward.
+    const outcome = await refundSale(req.params.id, { ...req.body, userId: req.user.userId }, { requireTill: true });
 
     if (!outcome.success) {
       return res.status(422).json({
@@ -162,7 +164,7 @@ router.post('/:id/refund', authenticateToken, requirePermission('sales:refund'),
     });
   } catch (error) {
     console.error('Refund error:', error);
-    res.status(error.status || 500).json({ error: error.message || 'Refund failed', code: error.code === 'ZRA_NOT_CONFIGURED' ? error.code : undefined });
+    sendError(res, error, 'Refund failed');
   }
 });
 
@@ -218,7 +220,7 @@ router.post('/:id/debit-note', authenticateToken, requirePermission('sales:refun
     });
   } catch (error) {
     console.error('Debit note error:', error);
-    res.status(error.status || 500).json({ error: error.message || 'Debit note failed', code: error.code === 'ZRA_NOT_CONFIGURED' ? error.code : undefined });
+    sendError(res, error, 'Debit note failed');
   }
 });
 
@@ -264,11 +266,11 @@ router.get('/:id', authenticateToken, requirePermission('sales:read'), async (re
  */
 router.post('/', authenticateToken, requirePermission('sales:write'), async (req, res) => {
   try {
-    const sale = await createGatedPendingSale({ ...req.body, userId: req.user.userId });
+    const sale = await createGatedPendingSale({ ...req.body, userId: req.user.userId }, { requireTill: true });
     res.status(201).json(sale);
   } catch (error) {
     console.error('Error creating sale:', error);
-    res.status(error.status || 500).json({ error: error.message || 'Failed to create sale', code: error.code === 'ZRA_NOT_CONFIGURED' ? error.code : undefined });
+    sendError(res, error, 'Failed to create sale');
   }
 });
 
@@ -295,7 +297,7 @@ router.post('/:id/fiscalize', authenticateToken, requirePermission('sales:write'
     });
   } catch (error) {
     console.error('Fiscalize error:', error);
-    res.status(error.status || 500).json({ error: error.message || 'Fiscalization failed', code: error.code === 'ZRA_NOT_CONFIGURED' ? error.code : undefined });
+    sendError(res, error, 'Fiscalization failed');
   }
 });
 

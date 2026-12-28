@@ -21,6 +21,7 @@ const { taxTypeFor, priceLines } = require('./tax');
 const zraDevice = require('./zraDevice');
 const { zraOff, localResult } = require('./zraMode');
 const { currentTenantId } = require('./tenantContext');
+const { getCurrentOperatingShiftForUser, holdMyShift, notOnATill } = require('./tillTurn');
 
 const saleInclude = {
   user: { select: { id: true, name: true, email: true } },
@@ -197,7 +198,12 @@ async function validateAndLockTillSession(tx, sessionId, userId, items) {
   return session;
 }
 
-async function createPendingSale(body) {
+/**
+ * `requireTill` is what the API asks for: whoever is selling must be on a till,
+ * or nothing is saved. Without it (scripts, older callers) a sale by somebody
+ * on no till belongs to no shift; it never lands in another person's drawer.
+ */
+async function createPendingSale(body, { requireTill = false } = {}) {
   const parsed = parseSalePayload(body);
   // A business with no ZRA tax device cannot sell: stop here, before stock is reserved.
   if (!zraOff()) await zraDevice.assertConfigured(currentTenantId());
@@ -212,20 +218,10 @@ async function createPendingSale(body) {
       await validateAndLockTillSession(tx, parsed.tillSessionId, parsed.userId, parsed.items);
     }
 
-    // The selling user's own open shift, if they have one (Supervisor/
-    // Manager/Admin, who can each open their own till). A Cashier no longer
-    // opens shifts at all (shifts:operate was removed from CASHIER) — they
-    // sell against whichever shift a Supervisor+ opened for the branch, so
-    // their sale still attributes to *a* shift for cash reconciliation
-    // instead of silently attributing to none.
-    const openShift =
-      (await tx.shift.findFirst({
-        where: { userId: parsed.userId, branchId, status: 'OPEN' },
-      })) ||
-      (await tx.shift.findFirst({
-        where: { branchId, status: 'OPEN' },
-        orderBy: { openedAt: 'desc' },
-      }));
+    // The till this person is on right now, and no other. Held until this
+    // sale is saved, so the shift cannot be ended or handed over under it.
+    const openShift = await holdMyShift(tx, parsed.userId, branchId);
+    if (!openShift && requireTill) throw await notOnATill(parsed.userId, tx);
 
     // V1 register/till model — only set when the attributed shift was
     // itself opened via openShiftForTill(); a legacy (userId, branchId)
@@ -673,19 +669,23 @@ async function finalizeSaleFiscally(saleId, { branchId = defaultBranchCode() } =
 /**
  * Create a PENDING sale only after stock + registration gates (no VSDC/stock deduct).
  */
-async function createGatedPendingSale(body) {
+async function createGatedPendingSale(body, { requireTill = false } = {}) {
   // First of all: a business with no ZRA tax device is told so, not "item not registered" or "no stock".
   if (!zraOff()) await zraDevice.assertConfigured(currentTenantId());
   const branchId = body.branchId || defaultBranchCode();
   const parsed = parseSalePayload(body);
+  // Then the till: somebody on none is told that, not that one item is short.
+  if (requireTill && !(await getCurrentOperatingShiftForUser(parsed.userId, branchId))) {
+    throw await notOnATill(parsed.userId);
+  }
   await assertSufficientStock(parsed.items, branchId);
   await assertRegisteredProducts(parsed.items);
-  return createPendingSale(body);
+  return createPendingSale(body, { requireTill });
 }
 
-async function checkoutSale(body) {
+async function checkoutSale(body, options) {
   const branchId = body.branchId || defaultBranchCode();
-  const pending = await createGatedPendingSale(body);
+  const pending = await createGatedPendingSale(body, options);
   return finalizeSaleFiscally(pending.id, { branchId });
 }
 

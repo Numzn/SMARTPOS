@@ -9,6 +9,7 @@
  */
 
 const prisma = require('./prisma');
+const { withPeople } = require('./tillTurn');
 
 const COMPLETED = 'COMPLETED';
 
@@ -266,21 +267,23 @@ async function getShiftHistoryReport(params = {}) {
   const { userId, status } = params;
 
   const where = { openedAt: { gte: start, lt: end } };
-  if (userId) where.userId = userId;
+  // Everyone who worked the shift, not only whoever opened it.
+  if (userId) where.OR = [{ userId }, { shiftCashiers: { some: { userId } } }];
   if (status) where.status = status;
 
-  const shifts = await prisma.shift.findMany({
+  const shifts = await withPeople(await prisma.shift.findMany({
     where,
     include: { user: { select: { id: true, name: true, email: true } } },
     orderBy: { openedAt: 'desc' },
-  });
+  }));
   const shiftIds = shifts.map((s) => s.id);
 
   const [salesByShift, refundsByShift] = shiftIds.length
     ? await Promise.all([
         prisma.sale.groupBy({
           by: ['shiftId'],
-          where: { shiftId: { in: shiftIds }, status: COMPLETED },
+          // A sale refunded later was still rung up; the refund is counted on its own below.
+          where: { shiftId: { in: shiftIds }, status: { in: [COMPLETED, 'REFUNDED'] } },
           _sum: { total: true },
           _count: { _all: true },
         }),
@@ -302,7 +305,8 @@ async function getShiftHistoryReport(params = {}) {
     const closedAt = shift.closedAt ? new Date(shift.closedAt) : null;
     return {
       id: shift.id,
-      cashier: shift.user,
+      cashier: shift.cashier,
+      openedBy: shift.openedBy,
       branchId: shift.branchId,
       status: shift.status,
       openedAt: shift.openedAt,

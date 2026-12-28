@@ -9,6 +9,7 @@ const { restoreStockForRefund, defaultBranchCode } = require('./inventoryStock')
 const zraInvoiceService = require('../services/zraInvoice');
 const vsdcService = require('../services/vsdcService');
 const { zraOff, isLocalReceiptNo, localResult } = require('./zraMode');
+const { holdMyShift, holdOpenShift, openTillChoices } = require('./tillTurn');
 
 const refundInclude = {
   user: { select: { id: true, name: true, email: true } },
@@ -117,7 +118,31 @@ function prorateSaleDiscount(originalSale, refundSubtotal) {
   return parseFloat((saleDiscount * ratio).toFixed(2));
 }
 
-async function createPendingRefund(originalSaleId, body) {
+/**
+ * Which drawer the money comes out of: the till this person is on, or, when
+ * they are on none, an open till they named (`shiftId`). Cash has to come from
+ * somewhere, so with neither, the API (`requireTill`) refuses and offers the
+ * open tills. Card and mobile money touch no drawer and may go without.
+ */
+async function drawerForRefund(tx, { userId, branchId, shiftId, isCash, requireTill }) {
+  const shift = (await holdMyShift(tx, userId, branchId)) || (shiftId ? await holdOpenShift(tx, shiftId) : null);
+  if (shift || !isCash || !requireTill) return shift;
+
+  const tills = await openTillChoices(tx);
+  const err = new Error(
+    !tills.length
+      ? 'No till is open, so there is no drawer to take this cash from. Open a till first, then refund.'
+      : shiftId
+        ? 'That till has just been closed. Choose another till for this cash.'
+        : "You're not on a till. Choose which till this cash is coming from."
+  );
+  err.status = 409;
+  err.code = 'REFUND_NEEDS_A_TILL';
+  err.details = { tills };
+  throw err;
+}
+
+async function createPendingRefund(originalSaleId, body, { requireTill = false } = {}) {
   if (!zraOff()) await require('./zraDevice').assertConfigured(require('./tenantContext').currentTenantId());
   const { userId, reasonCode = '01', reason, items: bodyItems, branchId = defaultBranchCode() } = body;
 
@@ -200,26 +225,31 @@ async function createPendingRefund(originalSaleId, body) {
   const proratedDiscount = round4(lineDiscountTotal + unshared);
   const total = round4(subtotal + taxTotal - proratedDiscount);
 
-  const openShift = await prisma.shift.findFirst({
-    where: { userId, branchId, status: 'OPEN' },
-  });
-
-  return prisma.refund.create({
-    data: {
-      originalSaleId,
+  return prisma.$transaction(async (tx) => {
+    const shift = await drawerForRefund(tx, {
       userId,
-      status: 'PENDING',
-      reasonCode,
-      reason: reason || null,
-      subtotal,
-      tax: taxTotal,
-      discount: proratedDiscount,
-      total,
-      paymentMethod: originalSale.paymentMethod,
-      shiftId: openShift?.id,
-      refundItems: { create: refundItemRows },
-    },
-    include: refundInclude,
+      branchId,
+      shiftId: body.shiftId,
+      isCash: originalSale.paymentMethod === 'CASH',
+      requireTill,
+    });
+    return tx.refund.create({
+      data: {
+        originalSaleId,
+        userId,
+        status: 'PENDING',
+        reasonCode,
+        reason: reason || null,
+        subtotal,
+        tax: taxTotal,
+        discount: proratedDiscount,
+        total,
+        paymentMethod: originalSale.paymentMethod,
+        shiftId: shift?.id,
+        refundItems: { create: refundItemRows },
+      },
+      include: refundInclude,
+    });
   });
 }
 
@@ -411,9 +441,9 @@ async function finalizeRefundFiscally(refundId, { branchId = defaultBranchCode()
   };
 }
 
-async function refundSale(originalSaleId, body) {
+async function refundSale(originalSaleId, body, options) {
   const branchId = body.branchId || defaultBranchCode();
-  const pending = await createPendingRefund(originalSaleId, body);
+  const pending = await createPendingRefund(originalSaleId, body, options);
   return finalizeRefundFiscally(pending.id, { branchId });
 }
 

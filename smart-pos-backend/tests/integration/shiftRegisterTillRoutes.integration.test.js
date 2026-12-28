@@ -98,7 +98,9 @@ describe('routes/shifts — V1 register/till model (open-for-till, handover, cur
       .send({ toUserId: brian.id, declaredTotal: 100 });
 
     expect(handoverRes.status).toBe(201);
-    expect(handoverRes.body.declaration.variance).toBe(0);
+    // Kept for whoever checks the shift; a cashier is not told how the drawer came out.
+    expect(handoverRes.body.declaration).not.toHaveProperty('variance');
+    expect(handoverRes.body.declaration).not.toHaveProperty('expectedCash');
 
     const currentRes = await request(app)
       .get(`/api/shifts/${shiftId}/current-cashier`)

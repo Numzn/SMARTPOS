@@ -23,6 +23,7 @@ const {
   getActiveShiftForTill,
   getCurrentOperatingShiftForUser,
 } = require('../lib/shift');
+const { withPeople, tillsHeldBy, rolesThatWorkATill } = require('../lib/tillTurn');
 const { submitDeclaration } = require('../lib/cashierDeclaration');
 const { listStaff } = require('../lib/staff');
 const { createAdjustment, listAdjustments } = require('../lib/shiftAdjustment');
@@ -30,12 +31,7 @@ const { listRegisters } = require('../lib/register');
 const { authenticateToken, requirePermission, requireAnyPermission } = require('../middleware/auth');
 const { defaultBranchCode } = require('../lib/inventoryStock');
 const auditService = require('../services/auditService');
-
-// Any role that could plausibly be the one operating a till — the audience
-// for "who can I hand this over to," same spirit as tillApprovals.js's own
-// APPROVER_ROLES list (a small, scoped-down user directory, not the full
-// users:read surface a plain Cashier doesn't have).
-const HANDOVER_ELIGIBLE_ROLES = ['CASHIER', 'SUPERVISOR', 'MANAGER', 'ADMIN'];
+const { sendError } = require('../lib/sendError');
 
 const round2 = (n) => parseFloat((n || 0).toFixed(2));
 
@@ -55,6 +51,18 @@ function stripCashFigures(cash, permissions) {
   if (!permissions.includes('shifts:viewVariance')) {
     delete next.variance;
     delete next.variancePct;
+  }
+  return next;
+}
+
+// What the drawer should have held at a handover, and by how much it was out,
+// follow the same two permissions. What was counted is the cashier's own figure.
+function stripHandover(handover, permissions) {
+  const next = { ...handover };
+  if (!permissions.includes('shifts:viewExpected')) delete next.expectedCash;
+  if (!permissions.includes('shifts:viewVariance')) {
+    delete next.difference;
+    delete next.variance;
   }
   return next;
 }
@@ -177,12 +185,15 @@ router.get(
       if (canViewAll) {
         if (req.query.branchId) where.branchId = req.query.branchId;
         if (req.query.status) where.status = req.query.status;
-        if (req.query.userId) where.userId = req.query.userId;
+        // Everyone who worked it, not only whoever opened it.
+        if (req.query.userId) {
+          where.OR = [{ userId: req.query.userId }, { shiftCashiers: { some: { userId: req.query.userId } } }];
+        }
       } else {
         where.status = 'PENDING_RECONCILIATION';
       }
 
-      const [shifts, total] = await Promise.all([
+      const [found, total] = await Promise.all([
         prisma.shift.findMany({
           where,
           include: shiftInclude,
@@ -192,6 +203,7 @@ router.get(
         }),
         prisma.shift.count({ where }),
       ]);
+      const shifts = await withPeople(found);
 
       const shiftIds = shifts.map((s) => s.id);
       const [declarations, zReports] = await Promise.all([
@@ -333,13 +345,15 @@ router.get('/by-till/:tillId', authenticateToken, requirePermission('shifts:oper
  * GET /api/shifts/handover-candidates — who a cashier can name as the
  * incoming operator on a handover. Same "small, scoped user directory"
  * pattern as GET /api/till/approvers — id/name/role only, not full
- * users:read. Excludes the requester (can't hand over to yourself, same
- * invariant handoverShift() enforces server-side).
+ * users:read. Excludes the requester (can't hand over to yourself) and anyone
+ * whose role may not work a till; `onTill` names the till somebody is already
+ * on, since a person can only be on one. handoverShift() enforces all three.
  */
 router.get('/handover-candidates', authenticateToken, requirePermission('shifts:operate'), async (req, res) => {
   try {
-    const candidates = await listStaff({ roles: HANDOVER_ELIGIBLE_ROLES, excludeUserId: req.user.userId });
-    res.json({ candidates });
+    const people = await listStaff({ roles: await rolesThatWorkATill(), excludeUserId: req.user.userId });
+    const held = await tillsHeldBy(people.map((p) => p.id));
+    res.json({ candidates: people.map((p) => ({ ...p, onTill: held.get(p.id) ?? null })) });
   } catch (error) {
     console.error('Error listing handover candidates:', error);
     res.status(500).json({ error: 'Failed to list handover candidates' });
@@ -374,7 +388,7 @@ router.post('/open-for-till', authenticateToken, requirePermission('shifts:opera
     res.status(201).json(shift);
   } catch (error) {
     console.error('Error opening shift for till:', error);
-    res.status(error.status || 500).json({ error: error.message || 'Failed to open shift' });
+    sendError(res, error, 'Failed to open shift');
   }
 });
 
@@ -404,10 +418,10 @@ router.post('/:id/handover', authenticateToken, requirePermission('shifts:operat
       description: `Shift ${req.params.id} handed over by ${req.user.email || req.user.userId}`,
     });
 
-    res.status(201).json(result);
+    res.status(201).json({ ...result, declaration: stripHandover(result.declaration, req.user.permissions) });
   } catch (error) {
     console.error('Error handing over shift:', error);
-    res.status(error.status || 500).json({ error: error.message || 'Failed to hand over shift' });
+    sendError(res, error, 'Failed to hand over shift');
   }
 });
 
@@ -534,6 +548,7 @@ router.get(
       }
       const report = await getShiftReport(req.params.id);
       report.cash = stripCashFigures(report.cash, req.user.permissions);
+      report.handovers = report.handovers.map((h) => stripHandover(h, req.user.permissions));
       res.json(report);
     } catch (error) {
       console.error('Error building shift report:', error);
