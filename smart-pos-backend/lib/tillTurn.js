@@ -220,6 +220,9 @@ const mayCount = ({ last, worked, isOwner, canCountForOthers }) => last || isOwn
 /** Who may check that count: somebody who neither worked the shift nor counted it. The owner always may. */
 const mayCheck = ({ worked, counted, isOwner }) => isOwner || !(worked || counted);
 
+/** What a check by them is recorded as (Shift.checkMode). */
+const checkMode = ({ worked, counted }) => (worked || counted ? 'OWNER_ALONE' : 'SECOND_PERSON');
+
 /**
  * What this person may do about a shift, so that a screen only offers what will
  * work. The rules are the ones above, which the routes enforce again. `viewer`
@@ -228,13 +231,15 @@ const mayCheck = ({ worked, counted, isOwner }) => isOwner || !(worked || counte
  *  - mine:  they are on it now
  *  - end:   how they may end it: alone (see aloneMode) or 'SECOND_PERSON'
  *  - count: they may enter the count it is waiting for
- *  - check: they may check that count and close it
+ *  - check: they may check that count and close it: 'SECOND_PERSON', or
+ *           'OWNER_ALONE' when they are checking a shift they worked or counted
  */
 function allowedOn(shift, viewer, countedById = null) {
   const can = (permission) => viewer.permissions.includes(permission);
   const { isOwner } = viewer;
   const last = shift.cashier?.id === viewer.userId;
   const worked = last || shift.openedBy?.id === viewer.userId || shift.turns.some((t) => t.user.id === viewer.userId);
+  const counted = Boolean(countedById) && countedById === viewer.userId;
   const open = shift.status === 'OPEN';
   const waiting = shift.status === 'PENDING_RECONCILIATION';
   return {
@@ -245,10 +250,9 @@ function allowedOn(shift, viewer, countedById = null) {
         : null,
     count: waiting && !countedById && mayCount({ last, worked, isOwner, canCountForOthers: can('shifts:countCash') }),
     check:
-      waiting &&
-      Boolean(countedById) &&
-      can('shifts:reconcile') &&
-      mayCheck({ worked, counted: countedById === viewer.userId, isOwner }),
+      waiting && countedById && can('shifts:reconcile') && mayCheck({ worked, counted, isOwner })
+        ? checkMode({ worked, counted })
+        : null,
   };
 }
 
@@ -270,9 +274,9 @@ async function withPeople(shifts, db = prisma) {
       include: { user: person },
       orderBy: { startedAt: 'asc' },
     }),
-    tillIds.length ? db.till.findMany({ where: { id: { in: tillIds } }, select: { id: true, code: true, name: true } }) : [],
+    tillIds.length ? db.till.findMany({ where: { id: { in: tillIds } }, include: { register: true } }) : [],
   ]);
-  const tillById = new Map(tills.map((t) => [t.id, t]));
+  const tillById = new Map(tills.map((t) => [t.id, { id: t.id, code: t.code, name: t.name, registerName: t.register.name }]));
   return shifts.map((shift) => {
     const own = turns.filter((t) => t.shiftId === shift.id);
     const last = own[own.length - 1];
@@ -407,6 +411,7 @@ module.exports = {
   aloneMode,
   mayCount,
   mayCheck,
+  checkMode,
   allowedOn,
   withPeople,
   countsOwedBy,

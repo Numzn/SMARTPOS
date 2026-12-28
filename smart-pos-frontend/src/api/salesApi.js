@@ -14,7 +14,9 @@ export async function fetchSaleRefunds(saleId) {
 
 /**
  * @param {string} saleId
- * @param {{ userId: string, reasonCode?: string, reason?: string, items?: { saleItemId: string, quantity: number }[] }} payload
+ * @param {{ reasonCode?: string, reason?: string, items?: { saleItemId: string, quantity: number }[], shiftId?: string }} payload
+ *   shiftId: whose drawer a cash refund comes out of, when the person refunding is on no till themselves
+ *   (the server answers REFUND_NEEDS_A_TILL with the open tills to choose from).
  */
 export async function refundSale(saleId, payload) {
   return apiFetch(`/sales/${saleId}/refund`, {

@@ -6,25 +6,53 @@ import VarianceBadge from '../components/shifts/VarianceBadge';
 import ShiftReportPanel from '../components/shifts/ShiftReportPanel';
 import ShiftsTable from '../components/shifts/ShiftsTable';
 import ShiftTransactionJournal from '../components/shifts/ShiftTransactionJournal';
-import SupervisorApprovalModal from '../components/cashier/modern/SupervisorApprovalModal';
+import EndShiftSheet, { EndAllSheet } from '../components/shifts/EndShiftSheet';
+import SubmitDeclarationModal from '../components/shifts/SubmitDeclarationModal';
 import { shiftApi } from '../services/shiftService';
 import { usePermissions } from '../hooks/usePermissions';
+import { useAuth } from '../contexts/AuthContext';
 import { useBackToClose } from '../hooks/useBackToClose';
 import { forgetTill, recall, useKeptState } from '../lib/screenCache';
+import { shiftStatus } from '../lib/shiftReport';
+import { at, refusal, since } from '../lib/tillWords';
 import PageLoading from '../components/ui/PageLoading';
 
+/** One shift in a list: whose it is, then the till and a time, with what can be done about it on the right. */
+const ShiftRow = ({ shift, detail, children }) => (
+  <div className="p-4 flex flex-wrap items-center justify-between gap-3">
+    <div className="min-w-0">
+      <div className="text-sm font-medium text-gray-900">
+        {shift.shiftNumber} · {shift.cashier?.name || 'Unknown cashier'}
+      </div>
+      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-gray-500">
+        {[shift.till?.name, detail].filter(Boolean).join(' · ')}
+        {shift.declaration?.variance != null && <VarianceBadge variance={shift.declaration.variance} />}
+      </div>
+    </div>
+    <div className="flex items-center gap-2">{children}</div>
+  </div>
+);
+
+const RowList = ({ empty, children }) =>
+  React.Children.count(children) === 0 ? (
+    <div className="bg-white rounded-lg shadow p-4 text-center text-gray-500 text-sm">{empty}</div>
+  ) : (
+    <div className="bg-white rounded-lg shadow divide-y divide-gray-100">{children}</div>
+  );
+
 /**
- * Back-office monitoring and reconciliation — Active Tills, Pending
- * Reconciliation, Shift History. Deliberately NOT where anyone operates
- * their own till: a shift starts automatically and is ended exclusively
- * from /cashier's Shift & Cash tools (see useShiftInitialization,
- * useEndShiftFlow) — this page only ever acts on shifts store-wide, never
- * "mine."
+ * The back office's view of every till: who is on each now, the ended shifts
+ * still to be counted or checked, and the finished ones. It does not start
+ * shifts (Sell does), but any shift can be finished from here. What this person
+ * may do about each one is the server's answer (`shift.you`, lib/tillTurn.js on
+ * the backend), so no button here is one that would be refused.
  */
 const CashRegisterPage = () => {
   const { canAccess } = usePermissions();
-  const canReconcile = canAccess.reconcileShift; // count + close ANY eligible shift, never own
+  const { user } = useAuth();
+  const canReconcile = canAccess.reconcileShift; // end, count and check shifts
   const canViewAll = canAccess.viewAllShifts; // full store-wide shift list
+  const canSeeTills = canViewAll || canReconcile;
   const canReopen = canAccess.reopenShift; // also gates cancelling a stuck INITIALIZING shift
   const canAdjust = canAccess.adjustShift;
 
@@ -34,7 +62,11 @@ const CashRegisterPage = () => {
 
   // Decided on arrival: on a first visit, one list landing must not show the others as empty.
   const [remembered] = useState(() =>
-    Boolean((!canViewAll || (recall('cash:shifts') && recall('cash:tills'))) && (!canReconcile || recall('cash:pending')))
+    Boolean(
+      (!canViewAll || recall('cash:shifts')) &&
+        (!canSeeTills || recall('cash:tills')) &&
+        (!canReconcile || recall('cash:pending'))
+    )
   );
   const [pendingQueue, setPendingQueue] = useKeptState('cash:pending', []);
   const [activeTills, setActiveTills] = useKeptState('cash:tills', []);
@@ -48,16 +80,11 @@ const CashRegisterPage = () => {
   const [journalShiftId, setJournalShiftId] = useState(null);
   useBackToClose(Boolean(historyReport), () => setHistoryReport(null));
 
-  // Force-ending an OPEN shift on someone else's behalf (a supervisor
-  // stepping in for a cashier who's gone, or bulk end-of-day cleanup) — the
-  // endShift() route already allows a shifts:reconcile holder to end ANY
-  // shift, not just their own; this is just the first UI wired to it. Each
-  // SHIFT_END approval ticket is minted for one specific shiftId (see
-  // lib/approval.js), so ending several shifts always means a fresh
-  // supervisor PIN entry per shift — "End All" queues them one at a time
-  // rather than silently bulk-ending everything off a single PIN.
-  const [endTarget, setEndTarget] = useState(null); // shift currently in the approval modal
-  const [endQueue, setEndQueue] = useState([]); // remaining shifts queued behind it
+  const [endTarget, setEndTarget] = useState(null); // the shift being ended
+  const [endingAll, setEndingAll] = useState(false);
+  const [countTarget, setCountTarget] = useState(null); // the ended shift being counted
+  // What just happened, in a line at the top of the page.
+  const [notice, setNotice] = useState('');
 
   const loadPendingQueue = useCallback(async () => {
     if (!canReconcile) return;
@@ -65,26 +92,39 @@ const CashRegisterPage = () => {
   }, [canReconcile]);
 
   const loadActiveTills = useCallback(async () => {
-    if (!canViewAll) return;
-    setActiveTills(await shiftApi.fetchActiveTills());
-  }, [canViewAll]);
+    if (canViewAll) {
+      setActiveTills(await shiftApi.fetchActiveTills());
+    } else if (canSeeTills) {
+      // The full list is for those who may see every shift. This one says the same about running tills.
+      const tills = await shiftApi.fetchTills();
+      setActiveTills(tills.filter((t) => t.shift).map((t) => ({ ...t.shift, status: 'OPEN' })));
+    }
+  }, [canViewAll, canSeeTills]);
 
   const loadHistory = useCallback(async () => {
     if (!canViewAll) return;
     setShifts(await shiftApi.fetchShifts());
   }, [canViewAll]);
 
+  const reload = useCallback(
+    () => Promise.all([loadPendingQueue(), loadActiveTills(), loadHistory()]),
+    [loadPendingQueue, loadActiveTills, loadHistory]
+  );
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      await Promise.all([loadPendingQueue(), loadActiveTills(), loadHistory()]);
+      await reload();
     } catch (err) {
-      setError(err?.data?.error || err.message || 'Failed to load cash register');
+      setError(refusal(err, 'Failed to load cash register'));
     } finally {
       setLoading(false);
     }
-  }, [loadPendingQueue, loadActiveTills, loadHistory]);
+  }, [reload]);
+
+  /** After something here changed a shift. The page stays as it is, with whatever is open on it. */
+  const reloadQuietly = () => reload().catch((err) => setError(refusal(err, 'Failed to load cash register')));
 
   useEffect(() => {
     loadAll();
@@ -96,46 +136,12 @@ const CashRegisterPage = () => {
     forgetTill();
     try {
       await fn();
-      await Promise.all([loadPendingQueue(), loadActiveTills(), loadHistory()]);
     } catch (err) {
-      notify(`${failureMessage}: ${err?.data?.error || err.message}`);
-    } finally {
-      setSaving(false);
+      notify(`${failureMessage}: ${refusal(err, 'something went wrong')}`);
     }
-  };
-
-  // Advances the queue once the modal has closed (endTarget -> null) — done
-  // as its own effect, not inline in handleEndApproved, so the modal always
-  // sees a real false->true transition between shifts and resets its PIN
-  // field instead of silently carrying over from the previous approval.
-  useEffect(() => {
-    if (endTarget || endQueue.length === 0) return;
-    setEndTarget(endQueue[0]);
-    setEndQueue(endQueue.slice(1));
-  }, [endTarget, endQueue]);
-
-  const requestEndShift = (shift) => {
-    setEndQueue([]);
-    setEndTarget(shift);
-  };
-
-  const requestEndAllOpenTills = () => {
-    const openShifts = activeTills.filter((s) => s.status === 'OPEN');
-    if (openShifts.length === 0) return;
-    setEndTarget(openShifts[0]);
-    setEndQueue(openShifts.slice(1));
-  };
-
-  const cancelEndQueue = () => {
-    setEndTarget(null);
-    setEndQueue([]);
-  };
-
-  const handleEndApproved = ({ approvalId }) => {
-    if (!endTarget) return;
-    const shiftId = endTarget.id;
-    setEndTarget(null); // closes the modal now; the queue effect advances to the next one
-    runAction(() => shiftApi.endShift(shiftId, { approvalId }), 'Error ending shift');
+    // After a refusal too: it usually means the lists here were out of date.
+    await reloadQuietly();
+    setSaving(false);
   };
 
   const openReconcileModal = async (shift) => {
@@ -149,11 +155,18 @@ const CashRegisterPage = () => {
 
   const handleReconcile = ({ notes }) =>
     runAction(async () => {
-      const shiftId = reconcileTarget.shift.id;
-      await shiftApi.closeShift(shiftId, { notes });
+      const { shift } = reconcileTarget;
+      await shiftApi.closeShift(shift.id, { notes });
       setReconcileTarget(null);
-      setClosedReport(await shiftApi.fetchShiftReport(shiftId));
-    }, 'Error reconciling shift');
+      setNotice('');
+      try {
+        setClosedReport(await shiftApi.fetchShiftReport(shift.id));
+      } catch {
+        // Closed all the same: only its report could not be shown just now.
+        setClosedReport(null);
+        setNotice(`${shift.shiftNumber} is closed. Its Z-report is in Shift History.`);
+      }
+    }, 'The shift was not closed');
 
   const handleAddAdjustment = ({ reason, resolutionNote }) =>
     runAction(async () => {
@@ -170,7 +183,7 @@ const CashRegisterPage = () => {
   };
 
   const handleReopen = async (shift) => {
-    if (!window.confirm(`Reopen shift ${shift.shiftNumber || shift.id}? It returns to Pending Reconciliation.`)) return;
+    if (!window.confirm(`Reopen shift ${shift.shiftNumber || shift.id}? It goes back to the shifts to check.`)) return;
     await runAction(async () => {
       await shiftApi.reopenShift(shift.id);
       setHistoryReport(null);
@@ -184,7 +197,7 @@ const CashRegisterPage = () => {
   const handleCancelInitialization = async (shift) => {
     if (
       !window.confirm(
-        `Cancel the stuck shift ${shift.shiftNumber} for ${shift.user?.name || 'this cashier'}? They'll get a fresh opening-cash prompt next time they open the till.`
+        `Cancel the stuck shift ${shift.shiftNumber} for ${shift.cashier?.name || 'this cashier'}? They'll get a fresh opening-cash prompt next time they open the till.`
       )
     ) {
       return;
@@ -198,14 +211,15 @@ const CashRegisterPage = () => {
     return <PageLoading />;
   }
 
-  const awaitingDeclaration = pendingQueue.filter((s) => !s.hasDeclaration);
-  const declaredAwaitingReview = pendingQueue.filter((s) => s.hasDeclaration);
+  const toCount = pendingQueue.filter((s) => !s.hasDeclaration);
+  const toCheck = pendingQueue.filter((s) => s.hasDeclaration);
+  const canEnd = activeTills.filter((s) => s.you?.end);
 
   return (
     <div className="space-y-6 p-4 sm:p-6 max-md:p-0">
       <div>
         <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 max-md:hidden">Cash Register</h1>
-        <p className="text-gray-600 max-md:hidden">Monitor active tills and reconcile shifts awaiting review</p>
+        <p className="text-gray-600 max-md:hidden">See who is on each till, and finish the shifts that have ended</p>
       </div>
 
       {error && (
@@ -217,10 +231,24 @@ const CashRegisterPage = () => {
         </div>
       )}
 
+      {notice && (
+        <div className="bg-green-50 border border-green-200 rounded-lg p-4 flex items-center justify-between gap-3">
+          <p role="status" className="text-sm text-green-800">
+            {notice}
+          </p>
+          <button
+            onClick={() => setNotice('')}
+            className="px-3 py-1.5 border border-green-300 rounded-md text-sm font-medium text-green-800 hover:bg-green-100 shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {closedReport && (
         <section className="space-y-3">
           <div className="bg-green-50 border border-green-200 rounded-lg p-4 flex items-center justify-between gap-3">
-            <p className="text-sm text-green-800">Shift reconciled. Review the Z-report below.</p>
+            <p className="text-sm text-green-800">Shift closed. Its Z-report is below.</p>
             <button
               onClick={() => setClosedReport(null)}
               className="px-3 py-1.5 border border-green-300 rounded-md text-sm font-medium text-green-800 hover:bg-green-100 shrink-0"
@@ -232,13 +260,13 @@ const CashRegisterPage = () => {
         </section>
       )}
 
-      {canViewAll && (
+      {canSeeTills && (
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-lg font-semibold text-gray-900">Active Tills</h2>
-            {canReconcile && activeTills.some((s) => s.status === 'OPEN') && (
+            {canEnd.length > 1 && (
               <button
-                onClick={requestEndAllOpenTills}
+                onClick={() => setEndingAll(true)}
                 disabled={saving}
                 className="px-3 py-1.5 border border-red-300 rounded-md text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
               >
@@ -246,121 +274,84 @@ const CashRegisterPage = () => {
               </button>
             )}
           </div>
-          {activeTills.length === 0 ? (
-            <div className="bg-white rounded-lg shadow p-6 text-center text-gray-500 text-sm">
-              No tills currently open.
-            </div>
-          ) : (
-            <div className="bg-white rounded-lg shadow divide-y divide-gray-100">
-              {activeTills.map((s) => {
-                const isInitializing = s.status === 'INITIALIZING';
-                return (
-                  <div key={s.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <div className="text-sm font-medium text-gray-900">
-                        {s.shiftNumber} · {s.user?.name || 'Unknown cashier'}
-                      </div>
-                      <div className="text-xs text-gray-500">
-                        {s.branchName || s.branchId} ·{' '}
-                        {isInitializing
-                          ? 'Awaiting opening-cash confirmation'
-                          : `Opened ${s.openedAt ? new Date(s.openedAt).toLocaleString() : '—'}`}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`px-2 py-0.5 rounded text-xs ${
-                          isInitializing ? 'bg-amber-100 text-amber-700' : 'bg-green-100 text-green-700'
-                        }`}
-                      >
-                        {isInitializing ? 'INITIALIZING' : 'OPEN'}
-                      </span>
-                      {isInitializing && canReopen && (
-                        <button
-                          onClick={() => handleCancelInitialization(s)}
-                          disabled={saving}
-                          className="px-2 py-1 border border-red-300 rounded text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
-                        >
-                          Cancel
-                        </button>
-                      )}
-                      {!isInitializing && canReconcile && (
-                        <button
-                          onClick={() => requestEndShift(s)}
-                          disabled={saving}
-                          className="px-2 py-1 border border-red-300 rounded text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
-                        >
-                          End Shift
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+          <RowList empty="Nobody is on a till right now.">
+            {activeTills.map((s) => {
+              const status = shiftStatus(s.status);
+              const stuck = s.status === 'INITIALIZING';
+              return (
+                <ShiftRow
+                  key={s.id}
+                  shift={s}
+                  detail={stuck ? 'Waiting for the opening cash' : since(s.cashierSince || s.openedAt)}
+                >
+                  <span className={`px-2 py-0.5 rounded text-xs font-medium ${status.classes}`}>{status.label}</span>
+                  {stuck && canReopen && (
+                    <button
+                      onClick={() => handleCancelInitialization(s)}
+                      disabled={saving}
+                      className="px-3 py-1.5 border border-red-300 rounded-md text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                  {s.you?.end && (
+                    <button
+                      onClick={() => setEndTarget(s)}
+                      disabled={saving}
+                      className="px-3 py-1.5 border border-red-300 rounded-md text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                    >
+                      End shift
+                    </button>
+                  )}
+                </ShiftRow>
+              );
+            })}
+          </RowList>
         </section>
       )}
 
       {canReconcile && (
         <section className="space-y-3">
-          <h2 className="text-lg font-semibold text-gray-900">Pending Reconciliation</h2>
+          <h2 className="text-lg font-semibold text-gray-900">Shifts to Finish</h2>
 
           <div>
-            <h3 className="text-sm font-medium text-gray-500 uppercase tracking-wide mb-2">
-              Declared — awaiting review ({declaredAwaitingReview.length})
-            </h3>
-            {declaredAwaitingReview.length === 0 ? (
-              <div className="bg-white rounded-lg shadow p-4 text-center text-gray-500 text-sm">
-                Nothing declared yet.
-              </div>
-            ) : (
-              <div className="bg-white rounded-lg shadow divide-y divide-gray-100">
-                {declaredAwaitingReview.map((s) => (
-                  <div key={s.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <div className="text-sm font-medium text-gray-900">
-                        {s.shiftNumber} · {s.user?.name || 'Unknown cashier'}
-                      </div>
-                      <div className="text-xs text-gray-500 flex items-center gap-2 mt-0.5">
-                        Ended {s.endedAt ? new Date(s.endedAt).toLocaleString() : '—'}
-                        {s.declaration?.variance != null && <VarianceBadge variance={s.declaration.variance} />}
-                      </div>
-                    </div>
+            <h3 className="text-sm font-medium text-gray-500 mb-2">To count ({toCount.length})</h3>
+            <RowList empty="Every ended shift has been counted.">
+              {toCount.map((s) => (
+                <ShiftRow key={s.id} shift={s} detail={s.endedAt && `ended ${at(s.endedAt)}`}>
+                  {s.you?.count ? (
+                    <button
+                      onClick={() => setCountTarget(s)}
+                      className="px-3 py-2 border border-gray-300 bg-white rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50"
+                    >
+                      Count
+                    </button>
+                  ) : (
+                    <span className="text-xs text-gray-500">Waiting for {s.cashier?.name || 'the cashier'}</span>
+                  )}
+                </ShiftRow>
+              ))}
+            </RowList>
+          </div>
+
+          <div>
+            <h3 className="text-sm font-medium text-gray-500 mb-2">To check ({toCheck.length})</h3>
+            <RowList empty="Nothing to check.">
+              {toCheck.map((s) => (
+                <ShiftRow key={s.id} shift={s} detail={s.endedAt && `ended ${at(s.endedAt)}`}>
+                  {s.you?.check ? (
                     <button
                       onClick={() => openReconcileModal(s)}
                       className="px-3 py-2 bg-indigo-600 text-white rounded-md text-sm font-medium hover:bg-indigo-700"
                     >
-                      Reconcile
+                      Check
                     </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div>
-            <h3 className="text-sm font-medium text-gray-500 uppercase tracking-wide mb-2">
-              Awaiting declaration ({awaitingDeclaration.length})
-            </h3>
-            {awaitingDeclaration.length === 0 ? (
-              <div className="bg-white rounded-lg shadow p-4 text-center text-gray-500 text-sm">
-                Nothing waiting on a cashier's count.
-              </div>
-            ) : (
-              <div className="bg-white rounded-lg shadow divide-y divide-gray-100">
-                {awaitingDeclaration.map((s) => (
-                  <div key={s.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
-                    <div className="text-sm font-medium text-gray-900">
-                      {s.shiftNumber} · {s.user?.name || 'Unknown cashier'}
-                    </div>
-                    <span className="px-2 py-0.5 rounded text-xs bg-gray-100 text-gray-600">
-                      Awaiting cashier's count
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
+                  ) : (
+                    <span className="text-xs text-gray-500">Somebody else has to check this one</span>
+                  )}
+                </ShiftRow>
+              ))}
+            </RowList>
           </div>
         </section>
       )}
@@ -378,19 +369,40 @@ const CashRegisterPage = () => {
         </div>
       )}
 
-      <SupervisorApprovalModal
-        open={!!endTarget}
-        onClose={cancelEndQueue}
-        actionType="SHIFT_END"
-        target={endTarget ? { shiftId: endTarget.id } : undefined}
-        itemLabel={
-          endTarget
-            ? `Shift ${endTarget.shiftNumber || endTarget.id} · ${endTarget.user?.name || 'Unknown cashier'}${
-                endQueue.length > 0 ? ` — ${endQueue.length} more queued after this` : ''
-              }`
-            : undefined
+      <EndShiftSheet
+        shift={endTarget}
+        onEnded={reloadQuietly}
+        onClose={(text) => {
+          setEndTarget(null);
+          if (!text) return;
+          setNotice(text);
+          reloadQuietly();
+        }}
+      />
+
+      <EndAllSheet
+        shifts={endingAll ? canEnd : null}
+        onEnded={reloadQuietly}
+        onClose={(text) => {
+          setEndingAll(false);
+          if (text) setNotice(text);
+        }}
+      />
+
+      <SubmitDeclarationModal
+        shift={
+          countTarget && {
+            id: countTarget.id,
+            tillName: countTarget.till?.name,
+            countingFor: countTarget.cashier?.id === user?.id ? undefined : countTarget.cashier?.name,
+          }
         }
-        onApproved={handleEndApproved}
+        onClose={() => setCountTarget(null)}
+        onCounted={() => {
+          setNotice(`The cash of ${countTarget.shiftNumber} is counted. The count is waiting to be checked.`);
+          setCountTarget(null);
+          reloadQuietly();
+        }}
       />
 
       <ReconcileModal
@@ -399,6 +411,7 @@ const CashRegisterPage = () => {
         loading={saving}
         onSubmit={handleReconcile}
         zReport={reconcileTarget?.zReport}
+        alone={reconcileTarget?.shift.you?.check === 'OWNER_ALONE'}
       />
 
       <AddAdjustmentModal

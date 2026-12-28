@@ -39,7 +39,7 @@ export const NAV_SECTIONS = [
       { name: 'Cashier', href: '/cashier', icon: CreditCard, show: (p) => p.createSale || p.viewSales },
       { name: 'Sales', href: '/sales', icon: Receipt, show: (p) => p.viewSales || p.refundSale },
       // Not operateShift/recordCashMovement — CashRegisterPage is back-office-only
-      // (Active Tills/Pending Reconciliation/History), gated entirely on
+      // (active tills, shifts to finish, history), gated entirely on
       // reconcileShift/viewAllShifts. A Cashier (operateShift only) manages their
       // own shift from /cashier's Shift & Cash tab, not here — showing this item
       // to them would be a dead link to a "no permission" page.

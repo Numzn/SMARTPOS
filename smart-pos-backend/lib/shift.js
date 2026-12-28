@@ -23,6 +23,7 @@ const {
   workedShift,
   aloneMode,
   mayCheck,
+  checkMode,
   withPeople,
 } = require('./tillTurn');
 
@@ -711,7 +712,7 @@ async function closeShift(shiftId, { reconcilerUserId, notes }) {
         countedCash: declaration.declaredTotal,
         expectedCash: zReport.expectedClosingCash,
         variance,
-        checkMode: worked || counted ? 'OWNER_ALONE' : 'SECOND_PERSON',
+        checkMode: checkMode({ worked, counted }),
         closingNotes: notes || null,
       },
       include: shiftInclude,

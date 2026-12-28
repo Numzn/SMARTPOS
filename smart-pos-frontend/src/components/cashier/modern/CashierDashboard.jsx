@@ -10,11 +10,13 @@ import CheckoutModal from '../../CheckoutModal';
 import SupervisorApprovalModal from './SupervisorApprovalModal';
 import HandoverModal from './HandoverModal';
 import CashMovementModal from '../../shifts/CashMovementModal';
-import SubmitDeclarationModal from '../../shifts/SubmitDeclarationModal';
+import EndShiftSheet from '../../shifts/EndShiftSheet';
+import CountsToDo from '../../shifts/CountsToDo';
+import TillList from '../../shifts/TillList';
 import OpeningCashPrompt from '../../shifts/OpeningCashPrompt';
 import RegisterSelectPrompt from '../../shifts/RegisterSelectPrompt';
 import ForecourtPanel from '../../forecourt/ForecourtPanel';
-import { useEndShiftFlow } from '../../../hooks/useEndShiftFlow';
+import { useBackToClose } from '../../../hooks/useBackToClose';
 import { useRegisterShiftInit } from '../../../hooks/useRegisterShiftInit';
 import { usePermissions } from '../../../hooks/usePermissions';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -40,48 +42,50 @@ import { useBarcodeScanner } from '../../../hooks/useBarcodeScanner';
 import { buildBarcodeIndex, normalizeBarcode } from '../../../lib/barcodeIndex';
 import * as scanJournal from '../../../lib/scanJournal';
 import { forget, recall, useKeptState } from '../../../lib/screenCache';
-import { TillSkeleton } from '../../ui/PageLoading';
+import { money, refusal, shiftLine, since, whyNoTill } from '../../../lib/tillWords';
+import { TillListSkeleton, TillSkeleton } from '../../ui/PageLoading';
 
 const TILL_TABS = ['quickshop', 'forecourt', 'drafts', 'recent', 'tools'];
+// These touch no drawer, so they open for anybody, on a till or not.
+const NO_TILL_NEEDED = ['forecourt', 'drafts'];
 
 const tillSessionStorageKey = (userId) => `smartpos:tillSession:${userId}`;
 const localTxnStorageKey = (userId) => `smartpos:localTxn:${userId}`;
 
 const CashierDashboard = () => {
   const { canAccess } = usePermissions();
+  const { user, logout, lock } = useAuth();
   // MainLayout polls this once for the whole session (see useZraStatus.js)
   // and hands it down via Outlet context — this used to be a local poller
   // here, which reset to 'checking' every time /cashier unmounted/remounted.
   const { zraStatus = 'checking' } = useOutletContext() || {};
   const navigate = useNavigate();
-  // V1 register/till model — the real source of truth for "does this
-  // cashier have a shift to operate," replacing useShiftInitialization's
-  // login-triggered auto-shift (that hook and OpeningCashPrompt's old call
-  // site are left completely intact on disk, just no longer used here — see
-  // docs on useRegisterShiftInit). Login/logout never opens or closes a
-  // shift by themselves; this only ever reads what's already true, plus
-  // reacts to the cashier's own explicit "open"/"hand over" actions.
-  // useEndShiftFlow (unchanged, still the canonical implementation of how a
-  // shift ends) needs refreshKey wired to this hook's state: it fetches the
-  // current shift once on its own mount, so without this it stays stuck
-  // showing "no open shift" until something unrelated happens to re-render.
-  const registerInit = useRegisterShiftInit({ enabled: canAccess.operateShift });
-  const endShiftFlow = useEndShiftFlow({ enabled: canAccess.operateShift, refreshKey: registerInit.state });
+  // Which till this person is on, and what to show when they are on none.
+  // Signing in never takes a till, and neither does opening this screen:
+  // somebody with other work to do sees the list of tills and chooses.
+  const choosesTill = user?.role !== 'CASHIER' || !canAccess.operateShift;
+  const registerInit = useRegisterShiftInit({
+    canOperate: canAccess.operateShift,
+    canSeeTills: canAccess.operateShift || canAccess.viewAllShifts || canAccess.reconcileShift,
+    choosesTill,
+  });
+  const { shift, recheck: recheckTill } = registerInit;
+  const onTill = registerInit.state === 'ready';
+  // The shift being ended: this person's own, or one picked in the list of tills.
+  const [endTarget, setEndTarget] = useState(null);
+  const [tillNotice, setTillNotice] = useState('');
   const [handoverModalOpen, setHandoverModalOpen] = useState(false);
-  // Shift & Cash tools — Cash In/Out, Paid Out, Safe Drop on the currently
-  // open shift. Separate from endShiftFlow's own saving state since these
-  // are independent actions with their own modal.
+  // Shift & Cash tools — Cash In/Out, Paid Out, Safe Drop on the currently open shift.
   const [movementType, setMovementType] = useState(null);
   const [movementSaving, setMovementSaving] = useState(false);
   const [movementError, setMovementError] = useState('');
-  const [declarationSaving, setDeclarationSaving] = useState(false);
-  const [declarationError, setDeclarationError] = useState('');
   // Recent tab — a bounded, current-shift-only window (last 20), distinct
   // from both the full Global Sales ledger (unscoped, see SalesPage) and
   // the complete Shift Transaction Journal (unbounded, back-office-only,
   // see CashRegisterPage). Never carries expectedCash/variance — the
-  // underlying endpoint doesn't return those fields at all.
-  const [recentTransactions, setRecentTransactions] = useKeptState('till:recent', null);
+  // underlying endpoint doesn't return those fields at all. Kept with the
+  // shift it belongs to, so a new shift never opens on the last one's sales.
+  const [recent, setRecent] = useKeptState('till:recent', null); // { shiftId, rows }
   const [recentLoading, setRecentLoading] = useState(false);
   const [recentError, setRecentError] = useState('');
   // Which till screen is showing lives in the address, so the phone's bottom tabs can point at it.
@@ -93,7 +97,6 @@ const CashierDashboard = () => {
   const [showCheckout, setShowCheckout] = useState(false);
   const [usingMockData, setUsingMockData] = useState(false);
 
-  const { user, logout, lock } = useAuth();
   const [products, setProducts] = useKeptState('till:products', []);
   const [categories, setCategories] = useKeptState('till:categories', []);
   // Only the first visit has nothing to show.
@@ -230,27 +233,39 @@ const CashierDashboard = () => {
     }
   }, []);
 
-  // Keep the till live. Paused while the tab is hidden (a till is often left
-  // open all day) and while checkout is open, so stock can't shift under a
-  // transaction that is already being confirmed.
+  // Keep the till live, and notice when this person's shift has been ended or
+  // handed over from another device. Paused while the tab is hidden (a till is
+  // often left open all day) and while checkout is open, so nothing shifts under
+  // a transaction that is already being confirmed.
   useEffect(() => {
     const POLL_MS = 20000;
     const tick = () => {
       if (document.visibilityState !== 'visible') return;
       if (showCheckoutRef.current) return;
       refreshProductsSilently();
+      recheckTill();
     };
     const interval = setInterval(tick, POLL_MS);
     // Catch up immediately when the cashier returns to the tab.
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') refreshProductsSilently();
-    };
+    const onVisible = tick;
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [refreshProductsSilently]);
+  }, [refreshProductsSilently, recheckTill]);
+
+  // Off the till: whatever acts on its drawer goes away with it. The basket is
+  // this person's own and stays, for the next till they start.
+  useEffect(() => {
+    if (onTill) {
+      setTillNotice('');
+      return;
+    }
+    setCartOpen(false);
+    setHandoverModalOpen(false);
+    setMovementType(null);
+  }, [onTill]);
 
   const getAvailableStock = (productId) =>
     products.find((product) => product.id === productId)?.stock ?? 0;
@@ -259,15 +274,6 @@ const CashierDashboard = () => {
     setStockNotice(message);
     window.setTimeout(() => setStockNotice(''), 3000);
   };
-
-  // "Shift sealed — Z-000184 generated" confirmation, matching the existing
-  // "no financial figures shown to the cashier" discipline — endShiftFlow
-  // never exposes expected cash/variance, only the Z-number.
-  useEffect(() => {
-    if (endShiftFlow.lastZNumber) {
-      showStockNotice(`Shift sealed — ${endShiftFlow.lastZNumber} generated`);
-    }
-  }, [endShiftFlow.lastZNumber]);
 
   // POS Control Phase 1 — the committed cart is server state, opened lazily
   // on the first scan of a transaction so browsing never creates an empty
@@ -444,7 +450,8 @@ const CashierDashboard = () => {
     }
   }, [unresolved]);
 
-  const currentShiftId = endShiftFlow.shift?.id;
+  const currentShiftId = shift?.id;
+  const recentTransactions = recent && recent.shiftId === currentShiftId ? recent.rows : null;
 
   useEffect(() => {
     if (activeTab !== 'recent' || !currentShiftId) return;
@@ -454,10 +461,10 @@ const CashierDashboard = () => {
     shiftApi
       .fetchShiftTransactions(currentShiftId, { limit: 20, sort: 'time_desc' })
       .then((journal) => {
-        if (!cancelled) setRecentTransactions(journal.transactions || []);
+        if (!cancelled) setRecent({ shiftId: currentShiftId, rows: journal.transactions || [] });
       })
       .catch((err) => {
-        if (!cancelled) setRecentError(err?.data?.error || err.message || 'Failed to load recent transactions');
+        if (!cancelled) setRecentError(refusal(err, 'Failed to load recent transactions'));
       })
       .finally(() => {
         if (!cancelled) setRecentLoading(false);
@@ -513,16 +520,10 @@ const CashierDashboard = () => {
     [barcodeIndex, cart, pipeline]
   );
 
-  // V1 register/till model — the till is operable once registerInit resolves
-  // to 'ready' (a shift exists and this cashier is the one operating it,
-  // whether via the legacy flow or as the current ShiftCashier). Any other
-  // state (still resolving, needs a register picked, needs opening, or
-  // blocked because someone else is on this till) blocks scanning the same
-  // way the old INITIALIZING check did.
-  const canOperateTill = !canAccess.operateShift || registerInit.state === 'ready';
-
+  // Only somebody on a till can put things in the basket: there has to be a
+  // drawer for the money to go into.
   useBarcodeScanner(handleBarcodeScanned, {
-    enabled: canOperateTill && !showCheckout,
+    enabled: onTill && !showCheckout,
   });
 
   /**
@@ -587,37 +588,22 @@ const CashierDashboard = () => {
   // currently open shift. Safe Drop is its own movement type (SAFE_DROP),
   // not a relabeled Cash Out, so it routes through recordSafeDrop.
   const handleCashMovement = async ({ amount, reason }) => {
-    if (!endShiftFlow.shift) return;
+    if (!shift) return;
     setMovementSaving(true);
     setMovementError('');
     try {
       if (movementType === 'SAFE_DROP') {
-        await shiftApi.recordSafeDrop(endShiftFlow.shift.id, { amount, reason });
+        await shiftApi.recordSafeDrop(shift.id, { amount, reason });
       } else {
-        await shiftApi.recordCashMovement(endShiftFlow.shift.id, movementType, { amount, reason });
+        await shiftApi.recordCashMovement(shift.id, movementType, { amount, reason });
       }
       setMovementType(null);
     } catch (err) {
-      setMovementError(err?.data?.error || err.message || 'Failed to record cash movement');
+      setMovementError(refusal(err, 'Failed to record cash movement'));
+      // The usual cause is a shift that was ended from another device.
+      recheckTill();
     } finally {
       setMovementSaving(false);
-    }
-  };
-
-  // Right after ending a shift — the one moment a plain Cashier (lacking
-  // shifts:viewAll/shifts:reconcile) can address their own just-ended shift
-  // at all, since GET /shifts/current only ever returns an OPEN shift and
-  // there's no list permission to find it again later.
-  const handleSubmitDeclaration = async ({ declaredTotal }) => {
-    setDeclarationSaving(true);
-    setDeclarationError('');
-    try {
-      await shiftApi.submitDeclaration(endShiftFlow.lastEndedShiftId, { declaredTotal });
-      endShiftFlow.dismissEndedNotice();
-    } catch (err) {
-      setDeclarationError(err?.data?.error || err.message || 'Failed to submit declaration');
-    } finally {
-      setDeclarationSaving(false);
     }
   };
 
@@ -659,6 +645,13 @@ const CashierDashboard = () => {
 
   const handleCheckoutClose = () => {
     setShowCheckout(false);
+  };
+
+  // The sale was refused because this person is no longer on a till.
+  const handleNoTill = () => {
+    setShowCheckout(false);
+    setActiveTab('quickshop');
+    recheckTill();
   };
 
   const cartSection = (
@@ -744,7 +737,6 @@ const CashierDashboard = () => {
         );
 
       case 'recent': {
-        const money = (n) => `K${Number(n || 0).toFixed(2)}`;
         const TYPE_LABEL = {
           SALE: 'Sale',
           REFUND: 'Refund',
@@ -761,11 +753,7 @@ const CashierDashboard = () => {
               Your last 20 transactions on this shift — for the full history, see Sales.
             </p>
 
-            {!currentShiftId ? (
-              <div className="text-sm text-gray-500 bg-gray-50 border border-gray-200 rounded-lg p-4">
-                No open shift right now.
-              </div>
-            ) : recentLoading && !recentTransactions ? (
+            {recentLoading && !recentTransactions ? (
               <div className="text-sm text-gray-500">Loading…</div>
             ) : recentError ? (
               <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded p-3">{recentError}</div>
@@ -803,94 +791,67 @@ const CashierDashboard = () => {
 
       case 'tools':
         return (
-          <div className="bg-white rounded-xl border shadow-sm p-6 max-md:p-4">
-            <h3 className="text-lg font-medium text-gray-900 mb-1 max-md:hidden">Shift & Cash</h3>
-            <p className="text-sm text-gray-500 mb-5">
-              Cash movements and ending your shift — this is the canonical place for these actions.
-            </p>
+          <div className="space-y-3">
+            <CountsToDo counts={registerInit.toCount} onCounted={recheckTill} />
+            <div className="bg-white rounded-xl border shadow-sm p-6 max-md:p-4">
+              <h3 className="text-lg font-medium text-gray-900 mb-1 max-md:hidden">Shift & Cash</h3>
+              <p className="text-sm text-gray-500 mb-5">Cash in and out of the drawer, and ending your shift.</p>
 
-            {!canAccess.operateShift ? (
-              <div className="text-sm text-gray-500 bg-gray-50 border border-gray-200 rounded-lg p-4">
-                You don&apos;t have permission to operate a shift.
+              <div className="flex flex-wrap items-center gap-2 mb-4">
+                <span className="px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-800">Open</span>
+                <span className="text-sm text-gray-600">{shiftLine(shift)}</span>
               </div>
-            ) : endShiftFlow.loading && !endShiftFlow.shift ? (
-              <div className="text-sm text-gray-500">Loading shift…</div>
-            ) : !endShiftFlow.shift ? (
-              <div className="text-sm text-gray-500 bg-gray-50 border border-gray-200 rounded-lg p-4">
-                No open shift right now.
-              </div>
-            ) : (
-              <>
-                <div className="flex flex-wrap items-center gap-2 mb-4">
-                  <span className="px-2 py-0.5 rounded text-xs bg-green-100 text-green-700">OPEN</span>
-                  <span className="text-sm text-gray-600">
-                    {endShiftFlow.shift.shiftNumber || endShiftFlow.shift.id}
-                  </span>
-                  {registerInit.till && (
-                    <span className="text-sm text-gray-400">
-                      · {registerInit.till.registerName || registerInit.till.name}
-                    </span>
-                  )}
-                  {registerInit.currentCashier?.user && (
-                    <span className="text-sm text-gray-400">
-                      · operated by {registerInit.currentCashier.user.name || registerInit.currentCashier.user.email}
-                    </span>
-                  )}
-                </div>
-                <div className="flex flex-wrap gap-2 max-md:grid max-md:grid-cols-2 max-md:[&>button]:min-h-[3.5rem]">
+              <div className="flex flex-wrap gap-2 max-md:grid max-md:grid-cols-2 max-md:[&>button]:min-h-[3.5rem]">
+                <button
+                  onClick={() => setMovementType('CASH_IN')}
+                  className="px-4 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50"
+                >
+                  Cash In
+                </button>
+                <button
+                  onClick={() => setMovementType('CASH_OUT')}
+                  className="px-4 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50"
+                >
+                  Cash Out
+                </button>
+                <button
+                  onClick={() => setMovementType('PAID_OUT')}
+                  className="px-4 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50"
+                >
+                  Paid Out
+                </button>
+                <button
+                  onClick={() => setMovementType('SAFE_DROP')}
+                  className="px-4 py-2 border border-indigo-300 rounded-md text-sm font-medium text-indigo-700 hover:bg-indigo-50"
+                >
+                  Safe Drop
+                </button>
+                {/* Only meaningful for a till-based shift — a legacy
+                    (userId, branchId) shift has no ShiftCashier turns to
+                    hand between. Leaves the shift OPEN; doesn't end it. */}
+                {registerInit.till && (
                   <button
-                    onClick={() => setMovementType('CASH_IN')}
-                    className="px-4 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50"
+                    onClick={() => setHandoverModalOpen(true)}
+                    className="px-4 py-2 border border-blue-300 rounded-md text-sm font-medium text-blue-700 hover:bg-blue-50"
                   >
-                    Cash In
+                    Hand Over
                   </button>
-                  <button
-                    onClick={() => setMovementType('CASH_OUT')}
-                    className="px-4 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50"
-                  >
-                    Cash Out
-                  </button>
-                  <button
-                    onClick={() => setMovementType('PAID_OUT')}
-                    className="px-4 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50"
-                  >
-                    Paid Out
-                  </button>
-                  <button
-                    onClick={() => setMovementType('SAFE_DROP')}
-                    className="px-4 py-2 border border-indigo-300 rounded-md text-sm font-medium text-indigo-700 hover:bg-indigo-50"
-                  >
-                    Safe Drop
-                  </button>
-                  {/* Only meaningful for a till-based shift — a legacy
-                      (userId, branchId) shift has no ShiftCashier turns to
-                      hand between. Leaves the shift OPEN; doesn't end it. */}
-                  {registerInit.till && (
-                    <button
-                      onClick={() => setHandoverModalOpen(true)}
-                      className="px-4 py-2 border border-blue-300 rounded-md text-sm font-medium text-blue-700 hover:bg-blue-50"
-                    >
-                      Hand Over
-                    </button>
-                  )}
-                  {/* Ending a shift is PIN-gated (useEndShiftFlow ->
-                      SupervisorApprovalModal), not permission-gated — this
-                      is the canonical, only place to initiate it. */}
-                  <button
-                    onClick={endShiftFlow.requestEndShift}
-                    disabled={endShiftFlow.ending}
-                    className="max-md:col-span-2 px-4 py-2 bg-amber-600 text-white rounded-md text-sm font-medium hover:bg-amber-700 disabled:opacity-50"
-                  >
-                    {endShiftFlow.ending ? 'Ending…' : 'End Shift'}
-                  </button>
-                </div>
-                {(movementError || endShiftFlow.error) && (
-                  <div className="mt-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded p-3">
-                    {movementError || endShiftFlow.error}
-                  </div>
                 )}
-              </>
-            )}
+                {/* Never permission-gated: it takes a second person's PIN,
+                    or their own when they may finish alone (EndShiftSheet). */}
+                <button
+                  onClick={() => setEndTarget(shift)}
+                  className="max-md:col-span-2 px-4 py-2 bg-amber-600 text-white rounded-md text-sm font-medium hover:bg-amber-700"
+                >
+                  End Shift
+                </button>
+              </div>
+              {movementError && (
+                <div className="mt-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded p-3">
+                  {movementError}
+                </div>
+              )}
+            </div>
           </div>
         );
 
@@ -899,10 +860,11 @@ const CashierDashboard = () => {
     }
   };
 
-  // Blocks normal till operation until the register/till model resolves to
-  // 'ready' — one of these blocking views replaces the tabs/product-grid/
-  // status-bar entirely, there's nothing to operate yet in any other state.
-  const isInitializing = canAccess.operateShift && registerInit.state !== 'ready';
+  // The till's own screens need a till. Until this person is on one, this
+  // stands in their place.
+  const gate = !onTill && !NO_TILL_NEEDED.includes(activeTab);
+  // On a phone, back from the opening cash returns to the list it was reached from.
+  useBackToClose(gate && choosesTill && registerInit.state === 'needsOpen', registerInit.backToTills);
 
   const handleOpeningConfirm = ({ openingFloat, notes }) =>
     registerInit.openShift({ declaredOpeningCash: openingFloat, notes });
@@ -918,12 +880,103 @@ const CashierDashboard = () => {
     }
   };
 
+  const renderGate = () => {
+    const { state, till, tills, lastTurn, toCount, error, backToTills, canChangeTill } = registerInit;
+    if (state === 'loading') {
+      if (!phone) {
+        return <div className="h-full flex items-center justify-center text-sm text-gray-500">Loading till…</div>;
+      }
+      return (
+        <div className="min-h-0 flex-1 overflow-hidden">{choosesTill ? <TillListSkeleton /> : <TillSkeleton />}</div>
+      );
+    }
+
+    const counts = <CountsToDo counts={toCount} onCounted={recheckTill} />;
+    const list = state === 'tillList';
+    return (
+      <main className="flex-1 overflow-auto p-4">
+        <div className={`mx-auto flex w-full flex-col gap-3 ${list ? 'max-w-lg' : 'min-h-full max-w-sm justify-center'}`}>
+          {tillNotice && (
+            <p role="status" className="rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-800">
+              {tillNotice}
+            </p>
+          )}
+          {!list && lastTurn && (
+            <p className="rounded-xl border border-surface-border bg-white p-3 text-sm text-gray-700">
+              {whyNoTill(lastTurn)}
+            </p>
+          )}
+          {!list && counts}
+
+          {list && (
+            <TillList
+              tills={tills}
+              lastTurn={lastTurn}
+              canStart={canAccess.operateShift}
+              onStart={registerInit.selectTill}
+              onEnd={setEndTarget}
+              error={error}
+            >
+              {counts}
+            </TillList>
+          )}
+
+          {state === 'needsRegisterSelection' && (
+            <RegisterSelectPrompt tills={tills} onSelect={registerInit.selectTill} error={error} />
+          )}
+
+          {state === 'needsOpen' && (
+            <OpeningCashPrompt
+              tillName={till?.name}
+              confirming={registerInit.opening}
+              error={error}
+              onConfirm={handleOpeningConfirm}
+              onBack={canChangeTill ? backToTills : undefined}
+              backLabel={choosesTill ? 'Back to tills' : 'Choose another till'}
+            />
+          )}
+
+          {state === 'blockedOtherCashier' && (
+            <div className="bg-white rounded-xl border shadow-sm p-6 max-md:p-4 space-y-3 text-center">
+              <h2 className="text-lg font-semibold text-gray-900">{till.name} is in use</h2>
+              <p className="text-sm text-gray-500">
+                {till.shift.cashier?.name || 'Another cashier'} has been on it {since(till.shift.cashierSince)}. Ask them
+                to hand it over to you, or a supervisor to end their shift.
+              </p>
+              {canChangeTill && (
+                <button type="button" onClick={backToTills} className="btn-secondary w-full">
+                  Choose another till
+                </button>
+              )}
+            </div>
+          )}
+
+          {state === 'notAllowed' && (
+            <div className="bg-white rounded-xl border shadow-sm p-6 max-md:p-4 text-center text-sm text-gray-500">
+              Your role can&apos;t work a till. An admin can allow it under Roles.
+            </div>
+          )}
+
+          {state === 'error' && (
+            <div role="alert" className="space-y-3 text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl p-4">
+              <p>{error}</p>
+              <button type="button" onClick={() => registerInit.refresh()} className="btn-secondary">
+                Try again
+              </button>
+            </div>
+          )}
+        </div>
+      </main>
+    );
+  };
+
   return (
     <div className="h-full flex flex-col bg-surface">
       <CashierTopBar
         activeTab={activeTab}
         onTabChange={setActiveTab}
-        showTabs={!isInitializing}
+        // Forecourt and Drafts open without a till; on a phone they are under More instead.
+        showTabs={onTill || (choosesTill && !phone)}
         printerStatus={printerStatus}
         zraStatus={zraStatus}
         online={online}
@@ -937,56 +990,8 @@ const CashierDashboard = () => {
         showSegments={user?.role !== 'CASHIER'}
       />
 
-      {isInitializing ? (
-        <>
-          {registerInit.state === 'loading' &&
-            (phone ? (
-              <div className="min-h-0 flex-1 overflow-hidden">
-                <TillSkeleton />
-              </div>
-            ) : (
-              <div className="h-full flex items-center justify-center text-sm text-gray-500">Loading till…</div>
-            ))}
-
-          {registerInit.state === 'needsRegisterSelection' && (
-            <RegisterSelectPrompt
-              registers={registerInit.registers}
-              onSelect={registerInit.selectTill}
-              error={registerInit.error}
-            />
-          )}
-
-          {registerInit.state === 'needsOpen' && (
-            <OpeningCashPrompt
-              shiftNumber={registerInit.till?.name}
-              confirming={registerInit.opening}
-              error={registerInit.error}
-              onConfirm={handleOpeningConfirm}
-            />
-          )}
-
-          {registerInit.state === 'blockedOtherCashier' && (
-            <div className="h-full flex items-center justify-center p-6">
-              <div className="w-full max-w-sm bg-white rounded-xl border shadow-sm p-6 space-y-2 text-center">
-                <h2 className="text-lg font-semibold text-gray-900">Till In Use</h2>
-                <p className="text-sm text-gray-500">
-                  {registerInit.currentCashier?.user?.name ||
-                    registerInit.currentCashier?.user?.email ||
-                    'Another cashier'}{' '}
-                  is currently operating this till. Ask them to hand it over to you.
-                </p>
-              </div>
-            </div>
-          )}
-
-          {registerInit.state === 'error' && (
-            <div className="h-full flex items-center justify-center p-6">
-              <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded p-3">
-                {registerInit.error}
-              </div>
-            </div>
-          )}
-        </>
+      {gate ? (
+        renderGate()
       ) : (
         <>
           {stockNotice && (
@@ -1034,6 +1039,7 @@ const CashierDashboard = () => {
           onClose={handleCheckoutClose}
           usingMockData={usingMockData}
           awaitCartSync={pipeline.awaitSync}
+          onNoTill={handleNoTill}
         />
       )}
 
@@ -1056,13 +1062,13 @@ const CashierDashboard = () => {
         onApproved={handleReversalApproved}
       />
 
-      <SupervisorApprovalModal
-        open={endShiftFlow.modalOpen}
-        onClose={endShiftFlow.closeModal}
-        actionType="SHIFT_END"
-        target={endShiftFlow.shift ? { shiftId: endShiftFlow.shift.id } : undefined}
-        itemLabel={endShiftFlow.shift ? `Shift ${endShiftFlow.shift.shiftNumber || endShiftFlow.shift.id}` : undefined}
-        onApproved={endShiftFlow.handleApproved}
+      <EndShiftSheet
+        shift={endTarget}
+        onEnded={() => registerInit.refresh()}
+        onClose={(text) => {
+          setEndTarget(null);
+          if (text) setTillNotice(text);
+        }}
       />
 
       <CashMovementModal
@@ -1071,15 +1077,6 @@ const CashierDashboard = () => {
         onClose={() => setMovementType(null)}
         loading={movementSaving}
         onSubmit={handleCashMovement}
-      />
-
-      <SubmitDeclarationModal
-        show={!!endShiftFlow.lastEndedShiftId}
-        shiftLabel={endShiftFlow.lastZNumber}
-        onClose={endShiftFlow.dismissEndedNotice}
-        loading={declarationSaving}
-        error={declarationError}
-        onSubmit={handleSubmitDeclaration}
       />
     </div>
   );

@@ -6,8 +6,8 @@ import { useKeptState } from '../../lib/screenCache';
 
 /**
  * Supervisor's dashboard addition beyond Cashier's operational baseline —
- * how many shifts are waiting to be balanced. Links into Cash Register's
- * own reconciliation queue rather than duplicating the reconcile UI here.
+ * how many ended shifts are still waiting to be counted or checked. Links into
+ * Cash Register, where that is done, rather than duplicating it here.
  */
 const PendingReconciliation = () => {
   const [count, setCount] = useKeptState('dashboard:pending', null);
@@ -33,7 +33,7 @@ const PendingReconciliation = () => {
       <div className="panel-body flex items-center justify-between gap-3 py-3">
         <div className="flex items-center gap-2">
           <Wallet className="w-4 h-4 text-gray-500" strokeWidth={1.5} />
-          <span className="text-sm font-medium text-gray-900">Pending reconciliation</span>
+          <span className="text-sm font-medium text-gray-900">Shifts to count or check</span>
         </div>
         <div className="flex items-center gap-3">
           {error ? (
@@ -46,7 +46,7 @@ const PendingReconciliation = () => {
             </span>
           )}
           <Link to="/cash-register" className="text-xs font-medium text-indigo-600 hover:text-indigo-800">
-            Reconcile →
+            Open →
           </Link>
         </div>
       </div>

@@ -17,7 +17,7 @@ export const forgetScreens = () => {
 };
 
 /** The till's remembered state: dropped when a shift changes. */
-export const forgetTill = () => ['till:init', 'till:shift', 'till:recent'].forEach(forget);
+export const forgetTill = () => ['till:init', 'till:recent'].forEach(forget);
 
 /** `keep` for an answer that may arrive late: ignored once someone has signed out since the screen opened. */
 export function useKeep() {

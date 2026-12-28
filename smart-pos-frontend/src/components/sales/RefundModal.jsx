@@ -7,6 +7,7 @@ import { routeReceiptPrint } from '../../lib/printReceipt';
 import { fetchSaleRefunds, refundSale, REFUND_REASON_CODES } from '../../api/salesApi';
 import { ReceiptRenderer } from '@smartpos/receipt-engine/react';
 import { useAuth } from '../../contexts/AuthContext';
+import { refusal, since } from '../../lib/tillWords';
 
 function computeRemaining(sale, priorRefunds) {
   const refunded = new Map();
@@ -30,6 +31,9 @@ const RefundModal = ({ sale, onClose, onSuccess }) => {
   const [lines, setLines] = useState([]);
   const [reasonCode, setReasonCode] = useState('01');
   const [reason, setReason] = useState('');
+  // Open tills to take the cash from, once the server has asked: this person is on none themselves.
+  const [tills, setTills] = useState(null);
+  const [tillShiftId, setTillShiftId] = useState('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
@@ -52,7 +56,7 @@ const RefundModal = ({ sale, onClose, onSuccess }) => {
           setLines(computeRemaining(sale, prior));
         }
       } catch (e) {
-        if (!cancelled) setError(e.response?.data?.error || e.message || 'Failed to load refund data');
+        if (!cancelled) setError(refusal(e, 'Failed to load refund data'));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -67,7 +71,8 @@ const RefundModal = ({ sale, onClose, onSuccess }) => {
     [lines]
   );
 
-  const canSubmit = lines.some((l) => l.remaining > 0 && l.refundQty > 0) && !submitting && !result;
+  const canSubmit =
+    lines.some((l) => l.remaining > 0 && l.refundQty > 0) && !submitting && !result && !(tills?.length && !tillShiftId);
 
   const setLineQty = (saleItemId, qty) => {
     setLines((prev) =>
@@ -102,10 +107,10 @@ const RefundModal = ({ sale, onClose, onSuccess }) => {
     setError(null);
     try {
       const data = await refundSale(sale.id, {
-        userId: user.id,
         reasonCode,
         reason: reason.trim() || REFUND_REASON_CODES.find((r) => r.code === reasonCode)?.label,
         items,
+        shiftId: tillShiftId || undefined,
       });
       setResult(data);
       onSuccess?.(data);
@@ -121,7 +126,13 @@ const RefundModal = ({ sale, onClose, onSuccess }) => {
         }
       }
     } catch (e) {
-      setError(e.response?.data?.error || e.message || 'Refund failed');
+      if (e?.data?.code === 'REFUND_NEEDS_A_TILL') {
+        // Nothing was refunded yet. The list is fresh: a till chosen before may have closed since.
+        const open = e.data.details?.tills || [];
+        setTills(open);
+        setTillShiftId(open.length === 1 ? open[0].shiftId : '');
+      }
+      setError(refusal(e, 'Refund failed'));
     } finally {
       setSubmitting(false);
     }
@@ -299,6 +310,30 @@ const RefundModal = ({ sale, onClose, onSuccess }) => {
 
           {error && (
             <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded p-3">{error}</div>
+          )}
+
+          {!result && tills?.length > 0 && (
+            <label className="block">
+              <span className="text-sm font-medium text-gray-700">Take the cash from</span>
+              <select
+                value={tillShiftId}
+                onChange={(e) => {
+                  setTillShiftId(e.target.value);
+                  setError(null);
+                }}
+                className="mt-1 block w-full border border-gray-300 rounded-md px-3 py-2 text-sm"
+              >
+                <option value="">Choose a till…</option>
+                {tills.map((t) => (
+                  <option key={t.shiftId} value={t.shiftId}>
+                    {t.tillName}: {t.cashier || 'open'}, {since(t.since)}
+                  </option>
+                ))}
+              </select>
+              <span className="mt-1 block text-xs text-gray-500">
+                The refund goes on that till&apos;s shift, so its count at the end is right.
+              </span>
+            </label>
           )}
         </div>
 

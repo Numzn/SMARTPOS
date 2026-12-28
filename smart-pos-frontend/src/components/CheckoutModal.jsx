@@ -22,6 +22,7 @@ import { calculateCartTotals, formatZmw, quickCashAmounts } from '../utils/cartT
 import { isPhoneScreen, useIsPhone } from '../hooks/useMediaQuery';
 import { useBackToClose } from '../hooks/useBackToClose';
 import { customerApi } from '../services/customerService';
+import { whyNoTill } from '../lib/tillWords';
 import SupervisorApprovalModal from './cashier/modern/SupervisorApprovalModal';
 
 const PAYMENT_METHODS = [
@@ -48,6 +49,7 @@ const CheckoutModal = ({
   onSuccess,
   usingMockData = false,
   awaitCartSync,
+  onNoTill,
 }) => {
   const { user } = useAuth();
 
@@ -67,6 +69,8 @@ const CheckoutModal = ({
   const [customerResults, setCustomerResults] = useState([]);
   const [customerSearchOpen, setCustomerSearchOpen] = useState(false);
   const [error, setError] = useState(null);
+  // The sale was refused because this person is no longer on a till: say so, and offer the way back to one.
+  const [noTill, setNoTill] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [zraState, setZraState] = useState('idle'); // idle | submitting | submitted | failed
   const [zraReceipt, setZraReceipt] = useState(null);
@@ -243,6 +247,7 @@ const CheckoutModal = ({
     }
     setSubmitting(true);
     setError(null);
+    setNoTill(false);
     try {
       // The cashier's cart can legitimately be a few scans ahead of the
       // till-lock session's server-committed lines (see useScanPipeline's
@@ -313,6 +318,13 @@ const CheckoutModal = ({
         // The cart discount is over the threshold — collect a supervisor
         // approval ticket, then retry with discountApprovalId attached.
         setDiscountApprovalNeeded(true);
+        return;
+      }
+      if (err.data?.code === 'NOT_ON_A_TILL') {
+        // Refused before anything was recorded: there is no drawer for this money to go into.
+        setZraState('idle');
+        setNoTill(true);
+        setError(`${whyNoTill(err.data.details)} This sale was not saved. Your basket is kept.`);
         return;
       }
       if (err.kind === 'network') {
@@ -446,6 +458,11 @@ const CheckoutModal = ({
               <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
               <div className="flex-1">
                 <span>{error}</span>
+                {noTill && (
+                  <button type="button" onClick={onNoTill} className="mt-2 block font-semibold underline max-md:min-h-[44px]">
+                    Choose a till
+                  </button>
+                )}
                 {zraState === 'failed' && saleId && !usingMockData && (
                   <button
                     type="button"

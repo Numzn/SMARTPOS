@@ -1,8 +1,8 @@
 import React from 'react';
 import { exportShiftReportPdf } from '../../lib/shiftPdf';
 import { usePermissions } from '../../hooks/usePermissions';
-
-const money = (n) => `K${Number(n || 0).toFixed(2)}`;
+import { doneAlone, handoverRows, reportKind, whoDidWhat } from '../../lib/shiftReport';
+import { money } from '../../lib/tillWords';
 
 const formatDateTime = (value) => {
   if (!value) return '—';
@@ -20,9 +20,9 @@ const duration = (minutes) => {
 const MOVEMENT_LABELS = { CASH_IN: 'Cash In', CASH_OUT: 'Cash Out', PAID_OUT: 'Paid Out', SAFE_DROP: 'Safe Drop' };
 
 const Row = ({ label, value, strong, tone, indent }) => (
-  <div className={`flex justify-between px-4 py-1.5 text-sm ${strong ? 'font-semibold' : ''}`}>
+  <div className={`flex justify-between gap-3 px-4 py-1.5 text-sm ${strong ? 'font-semibold' : ''}`}>
     <span className={`${strong ? '' : 'text-gray-600'} ${indent ? 'pl-4' : ''}`}>{label}</span>
-    <span className={tone || ''}>{value}</span>
+    <span className={`text-right ${tone || ''}`}>{value}</span>
   </div>
 );
 
@@ -37,7 +37,8 @@ const Block = ({ title, children }) => (
 
 /**
  * X-report on an OPEN shift (live snapshot — viewing it never closes or
- * changes anything), Z-report on a CLOSED one (the permanent reconciliation).
+ * changes anything), Z-report from the moment it ends: its figures are frozen
+ * then, and the count and the check are added to it afterwards.
  *
  * A financial summary only: per-transaction detail lives in the Shift
  * Transaction Journal, reachable via "View Transactions", so this stays one
@@ -76,9 +77,12 @@ const ShiftReportPanel = ({ report, onViewTransactions }) => {
     salesByMethod = [],
     refundsByMethod = [],
     cashMovements = [],
+    handovers = [],
   } = report;
 
+  const { ended, title, stage } = reportKind(shift);
   const isClosed = shift.status === 'CLOSED';
+  const alone = doneAlone(shift);
   const variance = cash.variance;
   const varianceTone =
     variance == null || variance === 0
@@ -95,28 +99,32 @@ const ShiftReportPanel = ({ report, onViewTransactions }) => {
       <div className="px-4 py-3 border-b border-gray-200 flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <h3 className="font-semibold text-gray-900">
-              {isClosed ? 'Z-Report' : 'X-Report'}
-            </h3>
+            <h3 className="font-semibold text-gray-900">{title}</h3>
             <span
-              className={`px-2 py-0.5 rounded text-xs ${
-                isClosed ? 'bg-gray-100 text-gray-700' : 'bg-green-100 text-green-700'
+              className={`px-2 py-0.5 rounded text-xs uppercase ${
+                isClosed
+                  ? 'bg-gray-100 text-gray-700'
+                  : ended
+                    ? 'bg-amber-100 text-amber-800'
+                    : 'bg-green-100 text-green-700'
               }`}
             >
-              {isClosed ? 'FINAL RECONCILIATION' : 'LIVE SNAPSHOT'}
+              {stage}
             </span>
           </div>
           <p className="text-xs text-gray-500 mt-1">
             {shift.companyName && <span className="font-medium">{shift.companyName} · </span>}
-            {shift.shiftNumber || shift.id} · {shift.branchName || shift.branchId} ·{' '}
-            {shift.cashier?.name}
+            {[shift.zNumber, shift.shiftNumber || shift.id, shift.branchName || shift.branchId, shift.tillName, shift.cashier?.name]
+              .filter(Boolean)
+              .join(' · ')}
           </p>
           <p className="text-xs text-gray-500">
             Opened {formatDateTime(shift.openedAt)} ·{' '}
-            {isClosed
-              ? `Closed ${formatDateTime(shift.closedAt)}`
+            {ended
+              ? `Ended ${formatDateTime(shift.endedAt || shift.closedAt)}`
               : `As of ${formatDateTime(shift.generatedAt)}`}{' '}
             · {duration(shift.durationMinutes)}
+            {isClosed && ` · Closed ${formatDateTime(shift.closedAt)}`}
           </p>
         </div>
         <div className="flex gap-2 print:hidden">
@@ -225,16 +233,35 @@ const ShiftReportPanel = ({ report, onViewTransactions }) => {
                   {showVariance && cash.variancePct != null && (
                     <Row label="Variance %" value={`${cash.variancePct}%`} tone={varianceTone} indent />
                   )}
-                  {shift.closedBy?.name && <Row label="Closed By" value={shift.closedBy.name} />}
                 </>
               ) : (
                 showExpected && (
-                  <Row label="Counted Cash" value="Pending — recorded at close" tone="text-gray-400" />
+                  <Row
+                    label="Counted Cash"
+                    value={!ended ? 'Counted when the shift ends' : shift.countedAt ? 'Counted, waiting to be checked' : 'Not counted yet'}
+                    tone="text-gray-400"
+                  />
                 )
               )}
             </Block>
           )}
         </div>
+      </div>
+
+      <div className="border-t border-gray-200">
+        <Block title="Who Did What">
+          {whoDidWhat(shift).map(([label, value], i) => (
+            <Row key={i} label={label} value={value} />
+          ))}
+          {alone && <p className="bg-amber-50 px-4 py-2 text-sm font-medium text-amber-900">{alone}</p>}
+        </Block>
+        {handovers.length > 0 && (
+          <Block title="Handovers">
+            {handoverRows(handovers).map(([label, value], i) => (
+              <Row key={i} label={label} value={value} />
+            ))}
+          </Block>
+        )}
       </div>
 
       {cashMovements.length > 0 && (

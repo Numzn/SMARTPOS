@@ -1,3 +1,6 @@
+import { doneAlone, handoverRows, reportKind, whoDidWhat } from './shiftReport';
+import { money } from './tillWords';
+
 /**
  * jsPDF is loaded on demand rather than imported at module scope. It drags in
  * html2canvas and dompurify (for its unused .html() renderer), which together
@@ -13,7 +16,6 @@ async function loadPdf() {
   return { jsPDF, autoTable };
 }
 
-const money = (n) => `K${Number(n || 0).toFixed(2)}`;
 const dt = (v) => (v ? new Date(v).toLocaleString() : '—');
 
 /**
@@ -32,9 +34,12 @@ function drawHeader(doc, shift, title) {
   const lines = [
     shift.companyTpin ? `TPIN: ${shift.companyTpin}` : null,
     `Shift: ${shift.shiftNumber || shift.id}`,
+    shift.zNumber ? `Z number: ${shift.zNumber}` : null,
     `Branch: ${shift.branchName || shift.branchId}`,
+    shift.tillName ? `Till: ${shift.tillName}` : null,
     `Cashier: ${shift.cashier?.name || '—'}`,
     `Opened: ${dt(shift.openedAt)}`,
+    shift.endedAt ? `Ended: ${dt(shift.endedAt)}` : null,
     shift.closedAt ? `Closed: ${dt(shift.closedAt)}` : `Generated: ${dt(shift.generatedAt)}`,
   ].filter(Boolean);
 
@@ -56,14 +61,15 @@ function section(doc, autoTable, startY, title, rows) {
   return doc.lastAutoTable.finalY + 6;
 }
 
-/** X-report (open shift) or Z-report (closed) as a printable PDF. */
+/** X-report (a running shift) or Z-report (from the moment it ends) as a printable PDF. */
 export async function exportShiftReportPdf(report) {
   const { jsPDF, autoTable } = await loadPdf();
-  const { shift, sales = {}, cash = {}, salesByMethod = [], cashMovements = [] } = report;
+  const { shift, sales = {}, cash = {}, salesByMethod = [], cashMovements = [], handovers = [] } = report;
   const isClosed = shift.status === 'CLOSED';
+  const { ended, title, stage } = reportKind(shift);
   const doc = new jsPDF();
 
-  let y = drawHeader(doc, shift, isClosed ? 'Z-REPORT (Final Reconciliation)' : 'X-REPORT (Live Snapshot)');
+  let y = drawHeader(doc, shift, `${title.toUpperCase()} (${stage})`);
 
   y = section(doc, autoTable, y, 'Sales Summary', [
     ['Gross Sales', money(sales.grossSales)],
@@ -92,6 +98,7 @@ export async function exportShiftReportPdf(report) {
     ['Cash In', money(cash.cashIn)],
     ['Cash Out', `-${money(cash.cashOut)}`],
     ['Paid Out', `-${money(cash.paidOut)}`],
+    ...(cash.safeDropsTotal != null ? [['Safe Drops', `-${money(cash.safeDropsTotal)}`]] : []),
     ['Cash Refunds', `-${money(cash.cashRefunds)}`],
   ]);
 
@@ -103,9 +110,14 @@ export async function exportShiftReportPdf(report) {
       money(cash.variance),
     ]);
     if (cash.variancePct != null) cashPosition.push(['Variance %', `${cash.variancePct}%`]);
-    if (shift.closedBy?.name) cashPosition.push(['Closed By', shift.closedBy.name]);
+  } else if (ended) {
+    cashPosition.push(['Counted Cash', shift.countedAt ? 'Counted, waiting to be checked' : 'Not counted yet']);
   }
   y = section(doc, autoTable, y, 'Cash Position', cashPosition);
+
+  const alone = doneAlone(shift);
+  y = section(doc, autoTable, y, 'Who Did What', [...whoDidWhat(shift), ...(alone ? [[alone, '']] : [])]);
+  if (handovers.length) y = section(doc, autoTable, y, 'Handovers', handoverRows(handovers));
 
   if (cashMovements.length) {
     autoTable(doc, {
@@ -126,7 +138,7 @@ export async function exportShiftReportPdf(report) {
     doc.text(`Closing notes: ${shift.closingNotes}`, 14, y);
   }
 
-  doc.save(`${isClosed ? 'z-report' : 'x-report'}_${shift.shiftNumber || shift.id}.pdf`);
+  doc.save(`${ended ? 'z-report' : 'x-report'}_${shift.shiftNumber || shift.id}.pdf`);
 }
 
 /** Shift Transaction Journal as a landscape PDF (wide table). */

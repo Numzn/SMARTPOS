@@ -26,6 +26,15 @@ export const TillSkeleton = () => (
   </div>
 );
 
+/** The list of tills on its way: one line of words, then a card for each till. */
+export const TillListSkeleton = () => (
+  <div role="status" aria-label="Loading" className="space-y-3 p-4">
+    <div className="h-[4.75rem] animate-pulse rounded-xl bg-gray-200" />
+    <div className="h-[8.25rem] animate-pulse rounded-xl bg-gray-200" />
+    <div className="h-[8.25rem] animate-pulse rounded-xl bg-gray-200" />
+  </div>
+);
+
 /** A whole screen with nothing to show yet. */
 const PageLoading = () => {
   const phone = useIsPhone();

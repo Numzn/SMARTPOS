@@ -2,17 +2,20 @@ import { apiFetch } from '../lib/apiClient';
 
 export const shiftApi = {
   /**
-   * The requesting cashier's own open shift. The backend 404s when there is
-   * no open shift, which is a normal state — surface it as null rather than
-   * an error so callers can just check for absence.
+   * What this person's till screen needs to know: `current` (the shift they are
+   * on, or null), `toCount` (ended shifts whose cash they still have to count)
+   * and `lastTurn` (how their last turn finished, when somebody else ended it
+   * or took it over).
    */
-  fetchCurrentShift: async () => {
-    try {
-      return await apiFetch('/shifts/current');
-    } catch (error) {
-      if (error.status === 404) return null;
-      throw error;
-    }
+  fetchMyTill: () => apiFetch('/shifts/mine'),
+
+  /**
+   * Every till of the branch and who is on it, with `shift.you` saying what the
+   * person asking may do about it. Reading it takes no till.
+   */
+  fetchTills: async () => {
+    const data = await apiFetch('/shifts/tills');
+    return data.tills || [];
   },
 
   fetchShifts: async (params = {}) => {
@@ -37,24 +40,6 @@ export const shiftApi = {
   // ---------------------------------------------------------------------
   // V1 register/till model
   // ---------------------------------------------------------------------
-
-  /** Registers (with their tills) at the caller's branch — for resolving
-   * which physical station this device is using. */
-  fetchRegisters: () => apiFetch('/shifts/registers'),
-
-  /** The active shift for a till, or null if it's idle. */
-  fetchShiftForTill: async (tillId) => {
-    try {
-      return await apiFetch(`/shifts/by-till/${tillId}`);
-    } catch (error) {
-      if (error.status === 404) return null;
-      throw error;
-    }
-  },
-
-  /** Who's actually operating a shift right now (ShiftCashier), or null for
-   * a legacy shift with no participation history. */
-  fetchCurrentCashier: (shiftId) => apiFetch(`/shifts/${shiftId}/current-cashier`),
 
   /** Users this cashier could name as the incoming operator on a handover. */
   fetchHandoverCandidates: async () => {
@@ -122,16 +107,16 @@ export const shiftApi = {
     }),
 
   /**
-   * Cashier's "I'm done" action — locks the drawer, hands it off for
-   * reconciliation, exposes no financial figures. Segregation of duties:
-   * this is the only self-service end-of-shift action a Cashier has.
-   * Requires a Supervisor+ approvalId (see SupervisorApprovalModal,
-   * actionType="SHIFT_END") — the backend rejects the call without one.
+   * End a shift: freezes its figures and leaves the cash to be counted. Takes
+   * either `approvalId` (somebody else signed it off, see
+   * SupervisorApprovalModal) or `credential` (the caller's own PIN or password,
+   * to finish it alone, with a `reason` when the shift is not theirs). Which one
+   * a person needs is the server's answer: `shift.you.end`.
    */
-  endShift: (id, { approvalId }) =>
+  endShift: (id, { approvalId, credential, reason }) =>
     apiFetch(`/shifts/${id}/end`, {
       method: 'POST',
-      body: JSON.stringify({ approvalId }),
+      body: JSON.stringify({ approvalId, credential, reason }),
     }),
 
   /**
@@ -142,9 +127,9 @@ export const shiftApi = {
   fetchZReport: (id) => apiFetch(`/shifts/${id}/z-report`),
 
   /**
-   * The cashier's own physical cash count for their own ended shift.
-   * Immutable once submitted — a correction is a ShiftAdjustment
-   * (createAdjustment below), never a re-submission.
+   * The physical cash count of an ended shift, by its cashier or by somebody
+   * counting for them. Immutable once submitted — a correction is a
+   * ShiftAdjustment (createAdjustment below), never a re-submission.
    */
   submitDeclaration: (id, { declaredTotal, denominations }) =>
     apiFetch(`/shifts/${id}/declaration`, {

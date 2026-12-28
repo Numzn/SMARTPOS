@@ -16,11 +16,15 @@ const REVERSAL_REASON_CODES = [
  * approval ticket via POST /api/till/approvals. Never hands the raw PIN to
  * anything else; the caller only ever receives the resulting approvalId.
  *
- * actionType: 'LINE_REVERSAL' | 'ORDER_DISCOUNT'
- * target: { productId, quantity } for a reversal, { discountAmount } for a discount
+ * actionType: 'LINE_REVERSAL' | 'ORDER_DISCOUNT' | 'SHIFT_END'
+ * target: { productId, quantity } for a reversal, { discountAmount } for a
+ * discount, { shiftId } to end a shift
+ *
+ * `onApproved` may return a promise: this stays open until it settles, and shows
+ * what went wrong if it fails.
  */
 const SupervisorApprovalModal = ({ open, onClose, actionType, sessionId, target, itemLabel, onApproved }) => {
-  const [approvers, setApprovers] = useState([]);
+  const [approvers, setApprovers] = useState(null); // null until they are known
   const [approverUserId, setApproverUserId] = useState('');
   const [pin, setPin] = useState('');
   const [reasonCode, setReasonCode] = useState(REVERSAL_REASON_CODES[0].code);
@@ -35,12 +39,13 @@ const SupervisorApprovalModal = ({ open, onClose, actionType, sessionId, target,
     setReasonCode(REVERSAL_REASON_CODES[0].code);
     setReasonNote('');
     setError('');
+    setApprovers(null);
     fetchApprovers()
       .then((res) => {
         setApprovers(res.approvers || []);
         if (res.approvers?.length === 1) setApproverUserId(res.approvers[0].id);
       })
-      .catch(() => setApprovers([]));
+      .catch((err) => setError(err?.data?.error || err.message || 'Could not find out who can approve this'));
   }, [open]);
 
   const isReversal = actionType === 'LINE_REVERSAL';
@@ -65,7 +70,7 @@ const SupervisorApprovalModal = ({ open, onClose, actionType, sessionId, target,
         sessionId,
         target,
       });
-      onApproved({ approvalId: res.approvalId, reasonCode, reasonNote });
+      await onApproved({ approvalId: res.approvalId, reasonCode, reasonNote });
     } catch (err) {
       setError(err?.data?.error || err.message || 'Approval failed');
     } finally {
@@ -100,6 +105,12 @@ const SupervisorApprovalModal = ({ open, onClose, actionType, sessionId, target,
       }
     >
       <div className="space-y-4">
+        {approvers?.length === 0 && (
+          <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded p-3">
+            Nobody else here can sign this off. It takes another supervisor, manager or admin, added under Users, with a
+            PIN of their own.
+          </p>
+        )}
         <label className="block">
           <span className="text-sm font-medium text-gray-700">Supervisor</span>
           <select
@@ -108,7 +119,7 @@ const SupervisorApprovalModal = ({ open, onClose, actionType, sessionId, target,
             className="mt-1 block w-full border border-gray-300 rounded-md px-3 py-2 text-sm"
           >
             <option value="">Select who is approving…</option>
-            {approvers.map((a) => (
+            {(approvers || []).map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name || a.id} ({a.role})
               </option>

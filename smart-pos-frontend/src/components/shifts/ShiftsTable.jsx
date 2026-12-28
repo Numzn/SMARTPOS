@@ -1,19 +1,12 @@
 import React from 'react';
 import { cardTable } from '../../lib/cardTable';
-
-const money = (n) => `K${Number(n || 0).toFixed(2)}`;
+import { shiftStatus } from '../../lib/shiftReport';
+import { money } from '../../lib/tillWords';
 
 const formatDateTime = (value) => {
   if (!value) return '—';
   const d = new Date(value);
   return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString();
-};
-
-const statusColors = {
-  INITIALIZING: 'bg-amber-100 text-amber-700',
-  OPEN: 'bg-green-100 text-green-700',
-  PENDING_RECONCILIATION: 'bg-blue-100 text-blue-700',
-  CLOSED: 'bg-gray-100 text-gray-700',
 };
 
 const ShiftsTable = ({ shifts, onView }) => {
@@ -42,6 +35,7 @@ const ShiftsTable = ({ shifts, onView }) => {
         </thead>
         <tbody className="divide-y divide-gray-200">
           {shifts.map((shift) => {
+            const status = shiftStatus(shift.status, shift.hasDeclaration);
             const variance = shift.variance;
             const varianceTone =
               variance == null
@@ -55,12 +49,11 @@ const ShiftsTable = ({ shifts, onView }) => {
               <tr key={shift.id}>
                 <td className="px-4 py-3 text-sm font-medium text-gray-900">
                   {shift.shiftNumber || '—'}
+                  {shift.till && <span className="font-normal text-gray-500"> · {shift.till.name}</span>}
                 </td>
-                <td className="px-4 py-3 text-sm text-gray-700">{shift.user?.name || '—'}</td>
+                <td className="px-4 py-3 text-sm text-gray-700">{shift.cashier?.name || '—'}</td>
                 <td className="px-4 py-3 text-sm">
-                  <span className={`px-2 py-0.5 rounded text-xs ${statusColors[shift.status] || ''}`}>
-                    {shift.status}
-                  </span>
+                  <span className={`px-2 py-0.5 rounded text-xs font-medium ${status.classes}`}>{status.label}</span>
                 </td>
                 <td className="px-4 py-3 text-sm text-gray-500">{formatDateTime(shift.openedAt)}</td>
                 <td className="px-4 py-3 text-sm text-gray-500">{formatDateTime(shift.closedAt)}</td>

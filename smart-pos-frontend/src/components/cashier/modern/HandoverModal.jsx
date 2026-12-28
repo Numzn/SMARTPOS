@@ -6,8 +6,8 @@ import { shiftApi } from '../../../services/shiftService';
 /**
  * V1 register/till model — the outgoing cashier declares the cash they
  * counted and names who's taking over. Records a HANDOVER declaration and
- * leaves the shift OPEN; it does not close it (only an explicit end/close
- * does that — see useEndShiftFlow, untouched by this).
+ * leaves the shift OPEN; it does not close it (only ending it does that, see
+ * EndShiftSheet). Somebody already on another till cannot take this one too.
  */
 const HandoverModal = ({ open, onClose, onHandedOver, submitting, error }) => {
   const [candidates, setCandidates] = useState([]);
@@ -62,8 +62,8 @@ const HandoverModal = ({ open, onClose, onHandedOver, submitting, error }) => {
         >
           <option value="">{loadingCandidates ? 'Loading…' : 'Select a cashier'}</option>
           {candidates.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name || c.email} ({c.role})
+            <option key={c.id} value={c.id} disabled={Boolean(c.onTill)}>
+              {c.name || c.email} ({c.role}){c.onTill ? `, on ${c.onTill}` : ''}
             </option>
           ))}
         </SelectField>
