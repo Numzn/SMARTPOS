@@ -1,12 +1,15 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Loader2, ArrowLeft, UserRound } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { useConnectivity } from '../../hooks/useConnectivity';
 import { fetchTillStaff } from '../../api/devicesApi';
 import { getTillDevice, clearTillDevice } from '../../lib/tillDevice';
 import { getHomeRouteForUser } from '../../lib/roleHome';
 import PinPad from './PinPad';
 import { pinErrorMessage } from './pinErrors';
+
+const RETRY_MS = 2000;
 
 /**
  * "Who is selling?": name tiles for this till's branch, then the PIN pad.
@@ -22,25 +25,44 @@ const PinSignIn = ({ onUseEmail, onDeviceGone }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [resetKey, setResetKey] = useState(0);
+  const { status } = useConnectivity();
+  // The names could not be fetched because the server was out of reach.
+  const unreachable = useRef(false);
+  // Read when needed, never a reason to load again: the form around this one draws again on
+  // every failed request, so loading on each of those would never stop while the line is down.
+  const deviceGone = useRef(onDeviceGone);
+  useEffect(() => {
+    deviceGone.current = onDeviceGone;
+  });
 
   const load = useCallback(() => {
     setStaff(null);
     setLoadError('');
+    unreachable.current = false;
     fetchTillStaff()
       .then((res) => setStaff(res.staff || []))
       .catch((err) => {
         if (err?.status === 401 || err?.data?.code === 'DEVICE_NOT_ENROLLED') {
           clearTillDevice();
-          onDeviceGone?.();
+          deviceGone.current?.();
           return;
         }
+        unreachable.current = !err?.status || err.status === 502 || err.status === 504;
         setLoadError(err?.data?.error || 'Cannot reach the server. Check the connection and try again.');
       });
-  }, [onDeviceGone]);
+  }, []);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  // Back in touch with the server: fetch the names without being asked. A moment later, so
+  // that a line that comes and goes cannot turn this into a flood.
+  useEffect(() => {
+    if (status !== 'ONLINE' || !unreachable.current) return undefined;
+    const timer = setTimeout(load, RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [status, load]);
 
   const submit = useCallback(
     async (pin) => {
