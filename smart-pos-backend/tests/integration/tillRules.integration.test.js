@@ -83,6 +83,128 @@ describe('Till rules', () => {
   const salesCount = () => prisma.sale.count({ where: { saleItems: { some: { productId: product.id } } } });
   const stock = async () => (await prisma.inventory.findFirst({ where: { productId: product.id } })).currentStock;
 
+  describe('rule 1: you are on a till only when you say so', () => {
+    const board = async (user) => {
+      const res = await request(shifts).get('/api/shifts/tills').set('Authorization', as(user));
+      expect(res.status).toBe(200);
+      return Object.fromEntries(res.body.tills.map((t) => [t.name, t]));
+    };
+
+    it('S1: the list of tills says who is on each and since when, and looking at it takes none', async () => {
+      const [admin, mary] = [await person('ADMIN', 'Admin'), await person('CASHIER', 'Mary Banda')];
+      await till('Till 1');
+      const two = await openTill(mary, await till('Till 2'));
+
+      const before = await prisma.shift.count();
+      const seen = await board(admin);
+      expect(seen['Till 1'].shift).toBeNull();
+      expect(seen['Till 2'].shift).toMatchObject({ id: two.body.id, cashier: { name: 'Mary Banda' }, you: { mine: false, end: 'LEFT_SHIFT' } });
+      expect(new Date(seen['Till 2'].shift.cashierSince).getTime()).toBeGreaterThan(Date.now() - 60000);
+      expect(seen['Till 2']).toMatchObject({ registerName: 'Test Register' });
+      expect(await prisma.shift.count()).toBe(before);
+      expect(await prisma.shiftCashier.count({ where: { userId: admin.id } })).toBe(0);
+      const mine = await request(shifts).get('/api/shifts/mine').set('Authorization', as(admin));
+      expect(mine.body).toEqual({ current: null, toCount: [], lastTurn: null });
+    });
+
+    it('after a handover it names whoever took over, from when they did', async () => {
+      const [admin, alice, brian] = [await person('ADMIN', 'Admin'), await person('CASHIER', 'Alice'), await person('CASHIER', 'Brian')];
+      const one = await openTill(alice, await till('Till 1'));
+      await prisma.shiftCashier.updateMany({ where: { shiftId: one.body.id }, data: { startedAt: new Date(Date.now() - 3600000) } });
+      await handOver(alice, brian, one.body.id, 100);
+      const { shift } = (await board(admin))['Till 1'];
+      expect(shift).toMatchObject({ cashier: { name: 'Brian' }, openedBy: { name: 'Alice' } });
+      expect(new Date(shift.cashierSince).getTime()).toBeGreaterThan(Date.now() - 60000);
+    });
+
+    it('a till that was switched off is not offered, unless a shift is still running on it', async () => {
+      const [admin, alice] = [await person('ADMIN', 'Admin'), await person('CASHIER', 'Alice')];
+      const [off, busy] = [await till('Old till'), await till('Busy till')];
+      await openTill(alice, busy);
+      await prisma.till.updateMany({ where: { id: { in: [off.id, busy.id] } }, data: { isActive: false } });
+      expect(Object.keys(await board(admin))).toEqual(['Busy till']);
+    });
+
+    it('a person signed in on another device finds the till they are on, not a new one', async () => {
+      const admin = await person('ADMIN', 'Admin');
+      const one = await openTill(admin, await till('Till 1'));
+      const mine = await request(shifts).get('/api/shifts/mine').set('Authorization', as(admin));
+      expect(mine.body.current).toMatchObject({ id: one.body.id, till: { name: 'Till 1' }, you: { mine: true, end: 'SECOND_PERSON' } });
+    });
+
+  });
+
+  describe('what the screens offer is what the server allows', () => {
+    // An owner or manager opens the till and hands it to Alice; `who` then looks at Alice's shift.
+    const PEOPLE = {
+      'the cashier on it': ({ alice }) => alice,
+      'a manager who worked it earlier': ({ opener }) => opener,
+      'a supervisor who never worked it': async () => withPin('SUPERVISOR', 'Outside'),
+      'the owner, who worked it earlier': ({ opener }) => opener,
+      'another cashier': async () => withPin('CASHIER', 'Other'),
+    };
+    async function scene(who) {
+      const opener = await withPin(who.startsWith('the owner') ? 'ADMIN' : 'MANAGER', 'Opener');
+      if (who.startsWith('the owner')) {
+        await prisma.tenantMembership.updateMany({ where: { userId: opener.id }, data: { role: 'OWNER' } });
+      }
+      const alice = await withPin('CASHIER', 'Alice');
+      const boss = await withPin('SUPERVISOR', 'Boss');
+      const { id } = (await openTill(opener, await till('Till 1'))).body;
+      expect((await handOver(opener, alice, id, 100)).status).toBe(201);
+      return { id, alice, boss, viewer: await PEOPLE[who]({ alice, opener }) };
+    }
+    const post = (user, path, body = {}) => request(shifts).post(`/api/shifts/${path}`).set('Authorization', as(user)).send(body);
+    const endFor = (boss, id) => post(boss, `${id}/end`, { credential: '4321', reason: 'Left open' });
+    // Cashiers have no list of ended shifts to read; for them only what the server does is checked.
+    async function offered(user, id) {
+      const res = await request(shifts).get('/api/shifts?status=PENDING_RECONCILIATION').set('Authorization', as(user));
+      return res.status === 403 ? null : res.body.shifts.find((s) => s.id === id).you;
+    }
+
+    it.each([
+      ['the cashier on it', 'SECOND_PERSON', true, false],
+      ['a manager who worked it earlier', 'SECOND_PERSON', false, false],
+      ['a supervisor who never worked it', 'LEFT_SHIFT', true, true],
+      ['the owner, who worked it earlier', 'OWNER_ALONE', true, true],
+      ['another cashier', null, false, false],
+    ])('%s', async (who, endMode, counts, checks) => {
+      // Ending.
+      const a = await scene(who);
+      const list = await request(shifts).get('/api/shifts/tills').set('Authorization', as(a.viewer));
+      expect(list.body.tills.find((t) => t.shift?.id === a.id).shift.you.end).toBe(endMode);
+      const ended = await post(a.viewer, `${a.id}/end`, { credential: '4321', reason: 'Closing' });
+      const alone = ['LEFT_SHIFT', 'OWNER_ALONE'].includes(endMode);
+      expect(ended.status).toBe(alone ? 200 : 403);
+      if (alone) expect(ended.body.endMode).toBe(endMode);
+      else await endFor(a.boss, a.id);
+
+      // Counting.
+      const seen = await offered(a.viewer, a.id);
+      if (seen) expect(seen).toMatchObject({ count: counts, check: false, end: null });
+      expect((await post(a.viewer, `${a.id}/declaration`, { declaredTotal: 100 })).status).toBe(counts ? 201 : 403);
+
+      // Checking what somebody else counted.
+      if (!counts) await post(a.alice, `${a.id}/declaration`, { declaredTotal: 100 });
+      else if (a.viewer.id !== a.alice.id) {
+        // They counted it themselves just now: only the owner may go on to check it.
+        const self = await offered(a.viewer, a.id);
+        expect(self.check).toBe(who.startsWith('the owner'));
+        await prisma.cashierDeclaration.updateMany({ where: { shiftId: a.id, type: 'CLOSING' }, data: { declaredByUserId: a.alice.id } });
+      }
+      const last = await offered(a.viewer, a.id);
+      if (last) expect(last).toMatchObject({ count: false, check: checks });
+      expect((await post(a.viewer, `${a.id}/close`)).status).toBe(checks ? 200 : 403);
+    });
+
+    it('somebody who may only look is offered nothing', async () => {
+      const auditor = await person('AUDITOR', 'Auditor');
+      const { id } = await scene('another cashier');
+      const active = await request(shifts).get('/api/shifts/active-tills').set('Authorization', as(auditor));
+      expect(active.body.shifts.find((s) => s.id === id).you).toEqual({ mine: false, end: null, count: false, check: false });
+    });
+  });
+
   describe('rule 2: money belongs to the till you are on right now', () => {
     it('D1: after a handover, sales count in the till that was handed over, not the one opened last', async () => {
       const [alice, brian, carol] = [await person('CASHIER', 'Alice'), await person('CASHIER', 'Brian'), await person('CASHIER', 'Carol')];

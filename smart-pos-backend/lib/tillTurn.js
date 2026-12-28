@@ -210,6 +210,48 @@ function aloneMode({ role, isOwner, worked }) {
   return (ROLE_RANK[role] ?? -1) >= ROLE_RANK.SUPERVISOR ? 'LEFT_SHIFT' : null;
 }
 
+/**
+ * Who may enter the cash count of an ended shift: whoever was on it last, or,
+ * when they are gone, somebody allowed to count who never worked it. The owner
+ * always may.
+ */
+const mayCount = ({ last, worked, isOwner, canCountForOthers }) => last || isOwner || (canCountForOthers && !worked);
+
+/** Who may check that count: somebody who neither worked the shift nor counted it. The owner always may. */
+const mayCheck = ({ worked, counted, isOwner }) => isOwner || !(worked || counted);
+
+/**
+ * What this person may do about a shift, so that a screen only offers what will
+ * work. The rules are the ones above, which the routes enforce again. `viewer`
+ * is { userId, role, isOwner, permissions }, `shift` comes from withPeople(),
+ * and `countedById` is whoever counted it, if anybody has.
+ *  - mine:  they are on it now
+ *  - end:   how they may end it: alone (see aloneMode) or 'SECOND_PERSON'
+ *  - count: they may enter the count it is waiting for
+ *  - check: they may check that count and close it
+ */
+function allowedOn(shift, viewer, countedById = null) {
+  const can = (permission) => viewer.permissions.includes(permission);
+  const { isOwner } = viewer;
+  const last = shift.cashier?.id === viewer.userId;
+  const worked = last || shift.openedBy?.id === viewer.userId || shift.turns.some((t) => t.user.id === viewer.userId);
+  const open = shift.status === 'OPEN';
+  const waiting = shift.status === 'PENDING_RECONCILIATION';
+  return {
+    mine: open && last,
+    end:
+      open && (last || can('shifts:reconcile'))
+        ? aloneMode({ role: viewer.role, isOwner, worked }) || 'SECOND_PERSON'
+        : null,
+    count: waiting && !countedById && mayCount({ last, worked, isOwner, canCountForOthers: can('shifts:countCash') }),
+    check:
+      waiting &&
+      Boolean(countedById) &&
+      can('shifts:reconcile') &&
+      mayCheck({ worked, counted: countedById === viewer.userId, isOwner }),
+  };
+}
+
 /** Did this person work any part of it? Covers the older kind of shift, which has no turns. */
 async function workedShift(shift, userId, db = prisma) {
   return shift.userId === userId || isShiftParticipant(shift.id, userId, db);
@@ -271,14 +313,59 @@ async function countsOwedBy(userId, db = prisma) {
  * What a person's till screen needs to know: the shift they are on, the counts
  * they still owe, and, when they are on none, how their last turn finished.
  */
-async function tillStateFor(userId, branchId = defaultBranchCode()) {
-  const [current, toCount] = await Promise.all([getCurrentOperatingShiftForUser(userId, branchId), countsOwedBy(userId)]);
-  const why = current ? null : (await notOnATill(userId)).details;
+async function tillStateFor(viewer, branchId = defaultBranchCode()) {
+  const { userId } = viewer;
+  const [shift, toCount] = await Promise.all([getCurrentOperatingShiftForUser(userId, branchId), countsOwedBy(userId)]);
+  const why = shift ? null : (await notOnATill(userId)).details;
+  const [current] = shift ? await withPeople([shift]) : [null];
   return {
-    current: current ? (await withPeople([current]))[0] : null,
+    current: current && { ...current, you: allowedOn(current, viewer) },
     toCount,
     lastTurn: why && why.reason !== 'NONE' ? why : null,
   };
+}
+
+/**
+ * Every till of the branch and who is on it, for somebody deciding which one to
+ * start on. Looking takes nothing. A till that was switched off is left out,
+ * unless a shift is still running on it.
+ */
+async function tillBoard(viewer, branchId = defaultBranchCode()) {
+  const tills = await prisma.till.findMany({
+    where: {
+      register: { branchId },
+      OR: [{ isActive: true, register: { isActive: true } }, { shifts: { some: { status: 'OPEN' } } }],
+    },
+    include: { register: { select: { name: true, code: true } } },
+    orderBy: [{ register: { code: 'asc' } }, { code: 'asc' }],
+  });
+  const running = await prisma.shift.findMany({
+    where: { tillId: { in: tills.map((t) => t.id) }, status: 'OPEN' },
+    include: { user: person },
+  });
+  const onTill = new Map((await withPeople(running)).map((s) => [s.tillId, s]));
+  return tills.map((t) => {
+    const s = onTill.get(t.id);
+    return {
+      id: t.id,
+      code: t.code,
+      name: t.name,
+      registerName: t.register.name,
+      registerCode: t.register.code,
+      shift: s
+        ? {
+            id: s.id,
+            shiftNumber: s.shiftNumber,
+            openedAt: s.openedAt,
+            cashier: s.cashier,
+            cashierSince: s.cashierSince,
+            openedBy: s.openedBy,
+            till: s.till,
+            you: allowedOn(s, viewer),
+          }
+        : null,
+    };
+  });
 }
 
 /** Of these people, who is on a till now: Map of person id to the till's name. */
@@ -318,9 +405,13 @@ module.exports = {
   isShiftParticipant,
   workedShift,
   aloneMode,
+  mayCount,
+  mayCheck,
+  allowedOn,
   withPeople,
   countsOwedBy,
   tillStateFor,
+  tillBoard,
   tillsHeldBy,
   openTillChoices,
 };

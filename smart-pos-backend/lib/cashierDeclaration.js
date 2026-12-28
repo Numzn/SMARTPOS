@@ -9,21 +9,21 @@
 
 const prisma = require('./prisma');
 const { backfillZReport } = require('./shift');
-const { getOperatingCashier, isShiftParticipant } = require('./tillTurn');
+const { getOperatingCashier, workedShift, mayCount } = require('./tillTurn');
 const { staffMember } = require('./staff');
 
 /**
- * Whose count is this? The cashier who was on the till last counts their own.
- * When they are gone, somebody with `shifts:countCash` who never worked the
- * shift counts for them, or the owner does. Returns the cashier it was counted
- * for, or null when they did it themselves.
+ * Whose count is this? Returns the cashier it is counted for, or null when they
+ * do it themselves. Refuses anybody mayCount() (lib/tillTurn.js) does not allow.
  */
 async function countingFor(shift, userId, canCountForOthers) {
   const last = await getOperatingCashier(shift.id);
   const cashierId = last?.userId ?? shift.userId;
-  if (userId === cashierId) return null;
-  if ((await staffMember(prisma, userId))?.isOwner) return cashierId;
-  if (canCountForOthers && !(await isShiftParticipant(shift.id, userId)) && shift.userId !== userId) return cashierId;
+  const isLast = userId === cashierId;
+  const isOwner = Boolean((await staffMember(prisma, userId))?.isOwner);
+  if (mayCount({ last: isLast, worked: await workedShift(shift, userId), isOwner, canCountForOthers })) {
+    return isLast ? null : cashierId;
+  }
 
   const err = new Error(
     canCountForOthers

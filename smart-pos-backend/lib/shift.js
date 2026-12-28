@@ -22,6 +22,7 @@ const {
   isShiftParticipant,
   workedShift,
   aloneMode,
+  mayCheck,
   withPeople,
 } = require('./tillTurn');
 
@@ -657,7 +658,8 @@ async function closeShift(shiftId, { reconcilerUserId, notes }) {
 
   const worked = await workedShift(shift, reconcilerUserId);
   const counted = declaration?.declaredByUserId === reconcilerUserId;
-  if ((worked || counted) && !(await staffMember(prisma, reconcilerUserId))?.isOwner) {
+  const isOwner = Boolean((await staffMember(prisma, reconcilerUserId))?.isOwner);
+  if (!mayCheck({ worked, counted, isOwner })) {
     const err = new Error(
       worked
         ? 'You worked on this shift, so somebody else has to check it.'

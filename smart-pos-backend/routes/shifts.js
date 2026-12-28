@@ -23,7 +23,7 @@ const {
   getActiveShiftForTill,
   getCurrentOperatingShiftForUser,
 } = require('../lib/shift');
-const { withPeople, tillsHeldBy, rolesThatWorkATill, tillStateFor } = require('../lib/tillTurn');
+const { withPeople, allowedOn, tillsHeldBy, rolesThatWorkATill, tillStateFor, tillBoard } = require('../lib/tillTurn');
 const { submitDeclaration } = require('../lib/cashierDeclaration');
 const { listStaff } = require('../lib/staff');
 const { createAdjustment, listAdjustments } = require('../lib/shiftAdjustment');
@@ -34,6 +34,14 @@ const auditService = require('../services/auditService');
 const { sendError } = require('../lib/sendError');
 
 const round2 = (n) => parseFloat((n || 0).toFixed(2));
+
+// The person asking, as lib/tillTurn.js needs them to say what they may do.
+const viewerOf = (req) => ({
+  userId: req.user.userId,
+  role: req.user.role,
+  isOwner: req.user.tenantRole === 'OWNER',
+  permissions: req.user.permissions,
+});
 
 // Cash figures a viewer without shifts:viewExpected/shifts:viewVariance must
 // never see, on their own shift or anyone else's — this is the field-level
@@ -150,13 +158,33 @@ router.get(
  */
 router.get('/mine', authenticateToken, requirePermission('shifts:operate'), async (req, res) => {
   try {
-    const mine = await tillStateFor(req.user.userId, req.user.branchId || defaultBranchCode());
+    const mine = await tillStateFor(viewerOf(req), req.user.branchId || defaultBranchCode());
     res.json({ ...mine, current: mine.current && stripShiftFigures(mine.current, req.user.permissions) });
   } catch (error) {
     console.error('Error reading the till state:', error);
     sendError(res, error, 'Failed to read your till');
   }
 });
+
+/**
+ * GET /api/shifts/tills — every till of the branch, who is on it and since when,
+ * and what the person asking may do about it. This is what Sell shows somebody
+ * who is on no till. Reading it takes no till: only POST /open-for-till does.
+ */
+router.get(
+  '/tills',
+  authenticateToken,
+  requireAnyPermission('shifts:operate', 'shifts:viewAll', 'shifts:reconcile'),
+  async (req, res) => {
+    try {
+      const branchId = req.query.branchId || req.user.branchId || defaultBranchCode();
+      res.json({ tills: await tillBoard(viewerOf(req), branchId) });
+    } catch (error) {
+      console.error('Error listing tills:', error);
+      sendError(res, error, 'Failed to list the tills');
+    }
+  }
+);
 
 /**
  * GET /api/shifts/active-tills — every currently OPEN or INITIALIZING shift,
@@ -166,7 +194,10 @@ router.get('/mine', authenticateToken, requirePermission('shifts:operate'), asyn
 router.get('/active-tills', authenticateToken, requirePermission('shifts:viewAll'), async (req, res) => {
   try {
     const shifts = await getActiveTills();
-    res.json({ shifts: shifts.map((s) => stripShiftFigures(s, req.user.permissions)) });
+    const viewer = viewerOf(req);
+    res.json({
+      shifts: shifts.map((s) => ({ ...stripShiftFigures(s, req.user.permissions), you: allowedOn(s, viewer) })),
+    });
   } catch (error) {
     console.error('Error listing active tills:', error);
     res.status(500).json({ error: 'Failed to list active tills' });
@@ -248,6 +279,7 @@ router.get(
           const z = zByShift.get(s.id);
           return {
             ...stripShiftFigures(s, req.user.permissions),
+            you: allowedOn(s, viewerOf(req), decl?.declaredByUserId),
             zNumber: z?.zNumber ?? null,
             hasDeclaration: !!decl,
             declaration:
