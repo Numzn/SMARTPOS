@@ -17,6 +17,12 @@ const FOCUSABLE =
 export function useDialog(open, onClose) {
   const panelRef = useRef(null);
   const previouslyFocused = useRef(null);
+  // Callers pass a new onClose on every render. Depending on it would set the dialog up again
+  // after each keystroke and pull the cursor out of the field being typed in.
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
 
   useEffect(() => {
     if (!open) return undefined;
@@ -26,9 +32,9 @@ export function useDialog(open, onClose) {
     focusTarget?.focus?.();
 
     const onKeyDown = (e) => {
-      if (e.key === 'Escape' && onClose) {
+      if (e.key === 'Escape' && close.current) {
         e.stopPropagation();
-        onClose();
+        close.current();
         return;
       }
       if (e.key !== 'Tab') return;
@@ -61,7 +67,7 @@ export function useDialog(open, onClose) {
       document.body.style.overflow = previousOverflow;
       previouslyFocused.current?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   return panelRef;
 }
