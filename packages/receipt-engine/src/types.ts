@@ -70,6 +70,8 @@ export interface FiscalBlock {
    * submissionStatus: a sale can be fully fiscalized and still render with
    * this off, if the business has chosen not to display ZRA content. */
   enabled: boolean;
+  /** Completed while ZRA was switched off: never sent, and not a tax invoice. */
+  notZra?: boolean;
   mode: FiscalMode;
   submissionStatus: FiscalSubmissionStatus;
   submissionTime: string | null;
@@ -148,6 +150,7 @@ export interface ReceiptSourceData {
      * rendering exactly as it always did (see buildReceiptViewModel.ts and
      * each renderer's own `!== false` check, not an `=== true` one). */
     enabled?: boolean;
+    notZra?: boolean;
     mode?: FiscalMode;
     submissionStatus: FiscalSubmissionStatus;
     submissionTime?: string | Date | null;

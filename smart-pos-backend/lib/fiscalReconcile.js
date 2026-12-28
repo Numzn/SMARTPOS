@@ -5,6 +5,7 @@
 const prisma = require('./prisma');
 const { runAsSystem, runWithTenant } = require('./tenantContext');
 const vsdcService = require('../services/vsdcService');
+const { zraOff } = require('./zraMode');
 const {
   completeSaleAfterFiscalSuccess,
   extractZraFromVsdcPayload,
@@ -181,6 +182,9 @@ async function reconcileStuckFiscalRecords(options = {}) {
   const batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE;
   const branchId = options.branchId ?? defaultBranchCode();
   const cutoff = reconciliationCutoff(windowMinutes);
+
+  // Nothing is sent, resent or finished behind the cashier's back while ZRA is switched off.
+  if (zraOff()) return { salesChecked: 0, refundsChecked: 0, pendingSalesChecked: 0, actions: [] };
 
   // Finding stuck records looks across every merchant, on purpose and read-only.
   // Acting on each one (below) happens strictly inside that record's own merchant.

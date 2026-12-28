@@ -1,10 +1,18 @@
 import Modal from './ui/Modal';
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import ClassificationPicker from './products/ClassificationPicker';
 import ZraCodeSelect from './products/ZraCodeSelect';
 import { fetchPackageUnits, fetchQuantityUnits } from '../api/zraCodesApi';
-import { getRegistrationStatusBadge } from '../utils/productUtils';
+import { getInitialProductData, getRegistrationStatusBadge } from '../utils/productUtils';
 import { TAX_TYPE_OPTIONS, taxTypeFor } from '../utils/tax';
+
+const LABEL = 'block text-sm font-medium mb-1';
+const ERROR = 'text-red-500 text-xs mt-1';
+const CHECKBOX = 'rounded border-gray-300 text-blue-600 shadow-sm focus:border-blue-300 focus:ring focus:ring-blue-200 focus:ring-opacity-50';
+const inputClass = (error) =>
+  `w-full px-3 py-2 border rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 ${
+    error ? 'border-red-500' : 'border-gray-300'
+  }`;
 
 const ProductModal = ({ 
   showModal, 
@@ -17,36 +25,44 @@ const ProductModal = ({
   onSubmit, 
   categories, 
   selectedProduct,
-  getInventoryInfo 
+  getInventoryInfo,
+  zraOff = false,
+  onSubmitAndAdd,
+  addedName = ''
 }) => {
-  const resetProductData = () => {
-    setProductData({
-      name: '',
-      sku: '',
-      price: '',
-      cost: '',
-      categoryId: '',
-      description: '',
-      taxRate: '16',
-      isActive: true,
-      // ZRA Compliance fields
-      zraClassificationCode: '',
-      taxType: '',
-      zraPackageUnit: '',
-      zraQuantityUnit: '',
-      vatCategoryCode: 'STANDARD',
-      exciseTaxCode: '',
-      hasExpiry: false,
-      shelfLifeDays: '',
-      // Inventory fields
-      minStockLevel: '',
-      initialQuantity: ''
-    });
-  };
+  const [showMore, setShowMore] = useState(false);
+  const nameRef = useRef(null);
+  // Opened for the user when something in there needs fixing.
+  const moreOpen =
+    showMore ||
+    ['sku', 'shelfLifeDays', 'zraPackageUnit', 'zraQuantityUnit'].some((key) => errors[key]) ||
+    Boolean(zraOff && errors.zraClassificationCode);
+
+  useEffect(() => {
+    if (addedName) nameRef.current?.focus();
+  }, [addedName]);
+
+  const set = (field, value) => setProductData({ ...productData, [field]: value });
+
+  const classificationField = (
+    <>
+      <label className={LABEL} htmlFor="productmodal-f9">
+        {zraOff ? 'ZRA Classification Code (optional)' : 'ZRA Classification Code *'}
+      </label>
+      <ClassificationPicker
+        id="productmodal-f9"
+        value={productData.zraClassificationCode || null}
+        onChange={(code) => set('zraClassificationCode', code || '')}
+        error={errors.zraClassificationCode}
+      />
+      {errors.zraClassificationCode && <p className={ERROR}>{errors.zraClassificationCode}</p>}
+    </>
+  );
 
   const handleClose = () => {
     setShowModal(false);
-    resetProductData();
+    setShowMore(false);
+    setProductData(getInitialProductData());
   };
 
   const footerActions = (
@@ -57,6 +73,15 @@ const ProductModal = ({
       >
         Cancel
       </button>
+      {!isEdit && onSubmitAndAdd && (
+        <button
+          onClick={onSubmitAndAdd}
+          disabled={loading}
+          className="px-4 py-2 text-blue-700 bg-blue-50 rounded-md hover:bg-blue-100 disabled:opacity-50 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500"
+        >
+          Create &amp; add another
+        </button>
+      )}
       <button
         onClick={onSubmit}
         disabled={loading}
@@ -74,115 +99,79 @@ const ProductModal = ({
       title={isEdit ? 'Edit Product' : 'Add New Product'}
       size="xl"
       footer={footerActions}
+      initialFocusRef={nameRef}
     >
         
+        {addedName && (
+          <p role="status" className="bg-green-50 border border-green-200 text-green-800 rounded-md px-3 py-2 text-sm mb-4">
+            Added {addedName}. Enter the next one.
+          </p>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Basic Information */}
+          {/* What it takes to sell something */}
           <div className="md:col-span-2">
-            <h4 className="font-medium text-gray-900 mb-2 border-b pb-2">Basic Information</h4>
-          </div>
-          
-          <div>
-            <label className="block text-sm font-medium mb-1" htmlFor="productmodal-f1">Product Name *</label>
+            <label className={LABEL} htmlFor="productmodal-f1">Product Name *</label>
             <input id="productmodal-f1"
+              ref={nameRef}
               type="text"
               placeholder="Enter product name"
               value={productData.name}
-              onChange={(e) => setProductData({ ...productData, name: e.target.value })}
-              className={`w-full px-3 py-2 border rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 ${
-                errors.name ? 'border-red-500' : 'border-gray-300'
-              }`}
+              onChange={(e) => set('name', e.target.value)}
+              className={inputClass(errors.name)}
             />
-            {errors.name && <p className="text-red-500 text-xs mt-1">{errors.name}</p>}
+            {errors.name && <p className={ERROR}>{errors.name}</p>}
           </div>
-          
+
           <div>
-            <label className="block text-sm font-medium mb-1" htmlFor="productmodal-f2">SKU *</label>
-            <input id="productmodal-f2"
-              type="text"
-              placeholder="Enter SKU"
-              value={productData.sku}
-              onChange={(e) => setProductData({ ...productData, sku: e.target.value })}
-              className={`w-full px-3 py-2 border rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 ${
-                errors.sku ? 'border-red-500' : 'border-gray-300'
-              }`}
-            />
-            {errors.sku && <p className="text-red-500 text-xs mt-1">{errors.sku}</p>}
-          </div>
-          
-          <div>
-            <label className="block text-sm font-medium mb-1" htmlFor="productmodal-f3">Selling Price (K) *</label>
+            <label className={LABEL} htmlFor="productmodal-f3">Selling Price (K), before VAT *</label>
             <input id="productmodal-f3"
               type="number"
               step="0.01"
               placeholder="Enter price"
               value={productData.price}
-              onChange={(e) => setProductData({ ...productData, price: e.target.value })}
-              className={`w-full px-3 py-2 border rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 ${
-                errors.price ? 'border-red-500' : 'border-gray-300'
-              }`}
+              onChange={(e) => set('price', e.target.value)}
+              className={inputClass(errors.price)}
             />
-            {errors.price && <p className="text-red-500 text-xs mt-1">{errors.price}</p>}
-          </div>
-          
-          <div>
-            <label className="block text-sm font-medium mb-1" htmlFor="productmodal-f4">Cost Price (K)</label>
-            <input id="productmodal-f4"
-              type="number"
-              step="0.01"
-              placeholder="Enter cost"
-              value={productData.cost}
-              onChange={(e) => setProductData({ ...productData, cost: e.target.value })}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-            />
-          </div>
-          
-          <div>
-            <label className="block text-sm font-medium mb-1" htmlFor="productmodal-f5">Category *</label>
-            <select id="productmodal-f5"
-              value={productData.categoryId}
-              onChange={(e) => setProductData({ ...productData, categoryId: e.target.value })}
-              className={`w-full px-3 py-2 border rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 ${
-                errors.categoryId ? 'border-red-500' : 'border-gray-300'
-              }`}
-            >
-              <option value="">
-                {categories.length === 0 ? 'Loading categories...' : 'Select category...'}
-              </option>
-              {categories.map(category => (
-                <option key={category.id} value={category.id}>{category.name}</option>
-              ))}
-            </select>
-            {errors.categoryId && <p className="text-red-500 text-xs mt-1">{errors.categoryId}</p>}
-            {categories.length === 0 && (
-              <p className="text-sm text-gray-500 mt-1">
-                Categories will be created automatically when you open this form.
-              </p>
-            )}
-          </div>
-          
-          <div className="md:col-span-2">
-            <label className="block text-sm font-medium mb-1" htmlFor="productmodal-f7">Description</label>
-            <textarea id="productmodal-f7"
-              placeholder="Enter product description"
-              value={productData.description}
-              onChange={(e) => setProductData({ ...productData, description: e.target.value })}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-              rows="2"
-            />
+            {errors.price && <p className={ERROR}>{errors.price}</p>}
           </div>
 
-          {/* ZRA Compliance Section */}
-          <div className="md:col-span-2">
-            <h4 className="font-medium text-gray-900 mb-2 border-b pb-2">🇿🇲 ZRA Compliance</h4>
-          </div>
-          
+          {!isEdit && (
+            <div>
+              <label className={LABEL} htmlFor="productmodal-f12">Stock quantity</label>
+              <input id="productmodal-f12"
+                type="number"
+                placeholder="How many you have now"
+                value={productData.initialQuantity || ''}
+                onChange={(e) => set('initialQuantity', e.target.value)}
+                className={inputClass()}
+              />
+            </div>
+          )}
+
           <div>
-            <label className="block text-sm font-medium mb-1" htmlFor="productmodal-f8">ZRA Tax Type</label>
+            <label className={LABEL} htmlFor="productmodal-f5">{isEdit ? 'Category *' : 'Category'}</label>
+            <select id="productmodal-f5"
+              value={productData.categoryId}
+              onChange={(e) => set('categoryId', e.target.value)}
+              className={inputClass(errors.categoryId)}
+            >
+              <option value="">{isEdit ? 'Select category...' : 'General'}</option>
+              {categories
+                .filter((category) => isEdit || category.name !== 'General')
+                .map((category) => (
+                  <option key={category.id} value={category.id}>{category.name}</option>
+                ))}
+            </select>
+            {errors.categoryId && <p className={ERROR}>{errors.categoryId}</p>}
+          </div>
+
+          <div>
+            <label className={LABEL} htmlFor="productmodal-f8">Tax type</label>
             <select id="productmodal-f8"
               value={taxTypeFor(productData)}
-              onChange={(e) => setProductData({ ...productData, taxType: e.target.value })}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              onChange={(e) => set('taxType', e.target.value)}
+              className={inputClass()}
             >
               {!TAX_TYPE_OPTIONS.some((o) => o.value === taxTypeFor(productData)) && (
                 <option value={taxTypeFor(productData)}>{taxTypeFor(productData)}</option>
@@ -191,121 +180,12 @@ const ProductModal = ({
                 <option key={o.value} value={o.value}>{o.label}</option>
               ))}
             </select>
-            {errors.taxType && <p className="text-red-500 text-xs mt-1">{errors.taxType}</p>}
-          </div>
-          
-          <div>
-            <label className="block text-sm font-medium mb-1" htmlFor="productmodal-f9">ZRA Classification Code *</label>
-            <ClassificationPicker
-              id="productmodal-f9"
-              value={productData.zraClassificationCode || null}
-              onChange={(code) => setProductData({ ...productData, zraClassificationCode: code || '' })}
-              error={errors.zraClassificationCode}
-            />
-            {errors.zraClassificationCode && (
-              <p className="text-red-500 text-xs mt-1">{errors.zraClassificationCode}</p>
-            )}
-          </div>
-          
-          <div>
-            <label className="block text-sm font-medium mb-1" htmlFor="productmodal-f10">Excise Tax Code</label>
-            <input id="productmodal-f10"
-              type="text"
-              placeholder="Enter excise tax code (if applicable)"
-              value={productData.exciseTaxCode}
-              onChange={(e) => setProductData({ ...productData, exciseTaxCode: e.target.value })}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-            />
+            {errors.taxType && <p className={ERROR}>{errors.taxType}</p>}
           </div>
 
-          <div>
-            <label className="block text-sm font-medium mb-1" htmlFor="productmodal-f15">ZRA Package Unit</label>
-            <ZraCodeSelect
-              id="productmodal-f15"
-              label="Package unit"
-              value={productData.zraPackageUnit || null}
-              onChange={(code) => setProductData({ ...productData, zraPackageUnit: code || '' })}
-              fetcher={fetchPackageUnits}
-              error={errors.zraPackageUnit}
-            />
-            {errors.zraPackageUnit && <p className="text-red-500 text-xs mt-1">{errors.zraPackageUnit}</p>}
-          </div>
+          {/* Required while ZRA is on, so it cannot be tucked away then */}
+          {!zraOff && <div className="md:col-span-2">{classificationField}</div>}
 
-          <div>
-            <label className="block text-sm font-medium mb-1" htmlFor="productmodal-f16">ZRA Quantity Unit</label>
-            <ZraCodeSelect
-              id="productmodal-f16"
-              label="Quantity unit"
-              value={productData.zraQuantityUnit || null}
-              onChange={(code) => setProductData({ ...productData, zraQuantityUnit: code || '' })}
-              fetcher={fetchQuantityUnits}
-              error={errors.zraQuantityUnit}
-            />
-            {errors.zraQuantityUnit && <p className="text-red-500 text-xs mt-1">{errors.zraQuantityUnit}</p>}
-          </div>
-
-          {/* Expiry Tracking */}
-          <div>
-            <label className="flex items-center">
-              <input
-                type="checkbox"
-                checked={productData.hasExpiry}
-                onChange={(e) => setProductData({ ...productData, hasExpiry: e.target.checked })}
-                className="rounded border-gray-300 text-blue-600 shadow-sm focus:border-blue-300 focus:ring focus:ring-blue-200 focus:ring-opacity-50"
-              />
-              <span className="ml-2 text-sm text-gray-600">Product has expiry date</span>
-            </label>
-          </div>
-
-          {productData.hasExpiry && (
-            <div>
-              <label className="block text-sm font-medium mb-1" htmlFor="productmodal-f11">Shelf Life (Days) *</label>
-              <input id="productmodal-f11"
-                type="number"
-                placeholder="Enter shelf life in days"
-                value={productData.shelfLifeDays}
-                onChange={(e) => setProductData({ ...productData, shelfLifeDays: e.target.value })}
-                className={`w-full px-3 py-2 border rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 ${
-                  errors.shelfLifeDays ? 'border-red-500' : 'border-gray-300'
-                }`}
-              />
-              {errors.shelfLifeDays && <p className="text-red-500 text-xs mt-1">{errors.shelfLifeDays}</p>}
-            </div>
-          )}
-
-          {/* Inventory Settings - Only show for Add mode */}
-          {!isEdit && (
-            <>
-              <div className="md:col-span-2">
-                <h4 className="font-medium text-gray-900 mb-2 border-b pb-2">Initial Stock (Optional)</h4>
-                <p className="text-sm text-gray-600 mb-2">You can add initial stock now or manage inventory separately.</p>
-              </div>
-              
-              <div>
-                <label className="block text-sm font-medium mb-1" htmlFor="productmodal-f12">Initial Quantity</label>
-                <input id="productmodal-f12"
-                  type="number"
-                  placeholder="Enter initial stock quantity"
-                  value={productData.initialQuantity || ''}
-                  onChange={(e) => setProductData({ ...productData, initialQuantity: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                />
-              </div>
-              
-              <div>
-                <label className="block text-sm font-medium mb-1" htmlFor="productmodal-f13">Minimum Stock Level</label>
-                <input id="productmodal-f13"
-                  type="number"
-                  placeholder="Enter minimum stock alert level"
-                  value={productData.minStockLevel || ''}
-                  onChange={(e) => setProductData({ ...productData, minStockLevel: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                />
-              </div>
-            </>
-          )}
-
-          {/* Current Inventory Status - Only show for Edit mode */}
           {isEdit && selectedProduct && (
             <div className="md:col-span-2">
               <h4 className="font-medium text-gray-900 mb-2 border-b pb-2">Current Inventory Status</h4>
@@ -320,8 +200,7 @@ const ProductModal = ({
             </div>
           )}
 
-          {/* ZRA Registration Status - Only show for Edit mode */}
-          {isEdit && selectedProduct && (
+          {isEdit && selectedProduct && !zraOff && (
             <div className="md:col-span-2">
               <h4 className="font-medium text-gray-900 mb-2 border-b pb-2">ZRA Registration Status</h4>
               <div className="bg-gray-50 p-3 rounded-md">
@@ -340,17 +219,156 @@ const ProductModal = ({
             </div>
           )}
 
-          <div className="md:col-span-2">
-            <label className="flex items-center">
-              <input
-                type="checkbox"
-                checked={productData.isActive}
-                onChange={(e) => setProductData({ ...productData, isActive: e.target.checked })}
-                className="rounded border-gray-300 text-blue-600 shadow-sm focus:border-blue-300 focus:ring focus:ring-blue-200 focus:ring-opacity-50"
-              />
-              <span className="ml-2 text-sm text-gray-600">Product is active</span>
-            </label>
+          <div className="md:col-span-2 border-t pt-3">
+            <button
+              type="button"
+              onClick={() => setShowMore(!moreOpen)}
+              aria-expanded={moreOpen}
+              className="text-sm font-medium text-blue-600 hover:text-blue-800"
+            >
+              {moreOpen ? 'Fewer options' : 'More options (SKU, barcode, cost, expiry…)'}
+            </button>
           </div>
+
+          {moreOpen && (
+            <>
+              <div>
+                <label className={LABEL} htmlFor="productmodal-f2">{isEdit ? 'SKU *' : 'SKU'}</label>
+                <input id="productmodal-f2"
+                  type="text"
+                  placeholder={isEdit ? 'Enter SKU' : 'Made for you if left blank'}
+                  value={productData.sku}
+                  onChange={(e) => set('sku', e.target.value)}
+                  className={inputClass(errors.sku)}
+                />
+                {errors.sku && <p className={ERROR}>{errors.sku}</p>}
+              </div>
+
+              <div>
+                <label className={LABEL} htmlFor="productmodal-barcode">Barcode</label>
+                <input id="productmodal-barcode"
+                  type="text"
+                  placeholder="Type or scan"
+                  value={productData.barcode || ''}
+                  onChange={(e) => set('barcode', e.target.value)}
+                  className={inputClass()}
+                />
+              </div>
+
+              <div>
+                <label className={LABEL} htmlFor="productmodal-f4">Cost Price (K)</label>
+                <input id="productmodal-f4"
+                  type="number"
+                  step="0.01"
+                  placeholder="Enter cost"
+                  value={productData.cost}
+                  onChange={(e) => set('cost', e.target.value)}
+                  className={inputClass()}
+                />
+              </div>
+
+              {!isEdit && (
+                <div>
+                  <label className={LABEL} htmlFor="productmodal-f13">Minimum Stock Level</label>
+                  <input id="productmodal-f13"
+                    type="number"
+                    placeholder="Enter minimum stock alert level"
+                    value={productData.minStockLevel || ''}
+                    onChange={(e) => set('minStockLevel', e.target.value)}
+                    className={inputClass()}
+                  />
+                </div>
+              )}
+
+              {zraOff && <div className="md:col-span-2">{classificationField}</div>}
+
+              <div>
+                <label className={LABEL} htmlFor="productmodal-f15">ZRA Package Unit</label>
+                <ZraCodeSelect
+                  id="productmodal-f15"
+                  label="Package unit"
+                  value={productData.zraPackageUnit || null}
+                  onChange={(code) => set('zraPackageUnit', code || '')}
+                  fetcher={fetchPackageUnits}
+                  error={errors.zraPackageUnit}
+                />
+                {errors.zraPackageUnit && <p className={ERROR}>{errors.zraPackageUnit}</p>}
+              </div>
+
+              <div>
+                <label className={LABEL} htmlFor="productmodal-f16">ZRA Quantity Unit</label>
+                <ZraCodeSelect
+                  id="productmodal-f16"
+                  label="Quantity unit"
+                  value={productData.zraQuantityUnit || null}
+                  onChange={(code) => set('zraQuantityUnit', code || '')}
+                  fetcher={fetchQuantityUnits}
+                  error={errors.zraQuantityUnit}
+                />
+                {errors.zraQuantityUnit && <p className={ERROR}>{errors.zraQuantityUnit}</p>}
+              </div>
+
+              <div>
+                <label className={LABEL} htmlFor="productmodal-f10">Excise Tax Code</label>
+                <input id="productmodal-f10"
+                  type="text"
+                  placeholder="Enter excise tax code (if applicable)"
+                  value={productData.exciseTaxCode}
+                  onChange={(e) => set('exciseTaxCode', e.target.value)}
+                  className={inputClass()}
+                />
+              </div>
+
+              <div className="md:col-span-2">
+                <label className={LABEL} htmlFor="productmodal-f7">Description</label>
+                <textarea id="productmodal-f7"
+                  placeholder="Enter product description"
+                  value={productData.description}
+                  onChange={(e) => set('description', e.target.value)}
+                  className={inputClass()}
+                  rows="2"
+                />
+              </div>
+
+              <div>
+                <label className="flex items-center">
+                  <input
+                    type="checkbox"
+                    checked={productData.hasExpiry}
+                    onChange={(e) => set('hasExpiry', e.target.checked)}
+                    className={CHECKBOX}
+                  />
+                  <span className="ml-2 text-sm text-gray-600">Product has expiry date</span>
+                </label>
+              </div>
+
+              {productData.hasExpiry && (
+                <div>
+                  <label className={LABEL} htmlFor="productmodal-f11">Shelf Life (Days) *</label>
+                  <input id="productmodal-f11"
+                    type="number"
+                    placeholder="Enter shelf life in days"
+                    value={productData.shelfLifeDays}
+                    onChange={(e) => set('shelfLifeDays', e.target.value)}
+                    className={inputClass(errors.shelfLifeDays)}
+                  />
+                  {errors.shelfLifeDays && <p className={ERROR}>{errors.shelfLifeDays}</p>}
+                </div>
+              )}
+
+              <div className="md:col-span-2">
+                <label className="flex items-center">
+                  <input
+                    type="checkbox"
+                    checked={productData.isActive}
+                    onChange={(e) => set('isActive', e.target.checked)}
+                    className={CHECKBOX}
+                  />
+                  <span className="ml-2 text-sm text-gray-600">Product is active</span>
+                </label>
+              </div>
+            </>
+          )}
         </div>
 
         {/* Display validation errors */}

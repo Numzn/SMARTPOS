@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useOutletContext } from 'react-router-dom';
 import { Download, Upload, Satellite, Plus, Package, CheckCircle2, Tag, AlertTriangle, Search } from 'lucide-react';
 import ProductImportModal from '../components/products/ProductImportModal';
 import BulkRegisterModal from '../components/products/BulkRegisterModal';
@@ -19,12 +20,14 @@ import {
 } from '../utils/productUtils';
 
 const ProductsPage = () => {
+  const zraOff = useOutletContext()?.zraStatus === 'off';
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [inventory, setInventory] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterBy, setFilterBy] = useState('all');
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState(null);
@@ -106,20 +109,30 @@ const ProductsPage = () => {
     loadInitialData();
   }, [loadInitialData]);
 
-  const validateForm = () => {
-    const newErrors = validateProductForm(productData);
+  const [addedName, setAddedName] = useState('');
+
+  const validateForm = (isEdit = false) => {
+    const newErrors = validateProductForm(productData, { zraOff, isEdit });
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleCreateProduct = async () => {
+  const handleCreateProduct = async (addAnother = false) => {
     if (!validateForm()) return;
 
-    setLoading(true);
+    setSaving(true);
+    setAddedName('');
     try {
       const result = await productApi.createProduct(productData);
-      setShowAddModal(false);
-      resetProductData();
+      if (addAnother) {
+        // The category and tax type usually repeat from one product to the next.
+        setProductData({ ...getInitialProductData(), categoryId: productData.categoryId, taxType: productData.taxType });
+        setErrors({});
+        setAddedName(productData.name.trim());
+      } else {
+        setShowAddModal(false);
+        resetProductData();
+      }
       refreshCatalog();
       const saved = getSavedProductFromResult(result);
       if (saved?.zraRegistrationStatus === 'FAILED') {
@@ -128,21 +141,19 @@ const ProductsPage = () => {
             saved.zraRegistrationError || 'Unknown error'
           }. You can retry from the product list.`
         );
-      } else {
-        alert(result.message || 'Product created successfully!');
       }
     } catch (error) {
       console.error('Error creating product:', error);
       alert(`Error: ${error.message}`);
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   };
 
   const handleUpdateProduct = async () => {
-    if (!validateForm()) return;
+    if (!validateForm(true)) return;
 
-    setLoading(true);
+    setSaving(true);
     try {
       const result = await productApi.updateProduct(selectedProduct.id, productData);
       setShowEditModal(false);
@@ -163,7 +174,7 @@ const ProductsPage = () => {
       console.error('Error updating product:', error);
       alert(`Error: ${error.message}`);
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   };
 
@@ -205,6 +216,7 @@ const ProductsPage = () => {
     setProductData({
       name: product.name,
       sku: product.sku,
+      barcode: product.barcode || '', // left out, saving would wipe it
       price: product.price.toString(),
       cost: product.cost ? product.cost.toString() : '',
       categoryId: product.categoryId,
@@ -302,16 +314,18 @@ const ProductsPage = () => {
             <Upload className="w-4 h-4" strokeWidth={1.5} />
             Import
           </button>
-          <button onClick={() => setShowBulkRegisterModal(true)} className="btn btn-secondary">
-            <Satellite className="w-4 h-4" strokeWidth={1.5} />
-            Register pending
-            {pendingRegistrationCount > 0 && (
-              <span className="inline-flex items-center justify-center px-1.5 py-0.5 text-xs font-semibold rounded-full bg-blue-100 text-blue-800">
-                {pendingRegistrationCount}
-              </span>
-            )}
-          </button>
-          <button onClick={() => setShowAddModal(true)} className="btn btn-primary">
+          {!zraOff && (
+            <button onClick={() => setShowBulkRegisterModal(true)} className="btn btn-secondary">
+              <Satellite className="w-4 h-4" strokeWidth={1.5} />
+              Register pending
+              {pendingRegistrationCount > 0 && (
+                <span className="inline-flex items-center justify-center px-1.5 py-0.5 text-xs font-semibold rounded-full bg-blue-100 text-blue-800">
+                  {pendingRegistrationCount}
+                </span>
+              )}
+            </button>
+          )}
+          <button onClick={() => { setAddedName(''); setShowAddModal(true); }} className="btn btn-primary">
             <Plus className="w-4 h-4" strokeWidth={1.5} />
             Add Product
           </button>
@@ -407,11 +421,14 @@ const ProductsPage = () => {
               showModal={showAddModal}
               setShowModal={setShowAddModal}
               isEdit={false}
+              zraOff={zraOff}
               productData={productData}
               setProductData={setProductData}
               errors={errors}
-              loading={loading}
-              onSubmit={handleCreateProduct}
+              loading={saving}
+              onSubmit={() => handleCreateProduct()}
+              onSubmitAndAdd={() => handleCreateProduct(true)}
+              addedName={addedName}
               categories={categories}
               getInventoryInfo={getInventoryInfoForProduct}
             />
@@ -421,10 +438,11 @@ const ProductsPage = () => {
               showModal={showEditModal}
               setShowModal={setShowEditModal}
               isEdit={true}
+              zraOff={zraOff}
               productData={productData}
               setProductData={setProductData}
               errors={errors}
-              loading={loading}
+              loading={saving}
               onSubmit={handleUpdateProduct}
               categories={categories}
               selectedProduct={selectedProduct}

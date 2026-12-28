@@ -6,6 +6,7 @@ const { getProductClassification } = require('../lib/productRegistration')
 const { taxTypeFor } = require('../lib/tax')
 const { zraDate, zraDateTime } = require('../lib/zraTime')
 const { allocateFiscalInvcNo, resolveOriginalInvcNo } = require('../lib/fiscalInvoiceNumber')
+const { zraOff, isLocalReceiptNo, OFF_MESSAGE } = require('../lib/zraMode');
 
 /**
  * ZRA Invoice Service - VSDC PDF Compliant Implementation
@@ -439,6 +440,7 @@ class ZRAInvoiceService {
    * Submit sale to VSDC only — does not update sale status or stock (owned by saleFiscal).
    */
   async submitFiscalForSale(saleId, options = {}) {
+    if (zraOff()) return { success: false, message: OFF_MESSAGE, code: 'ZRA_OFF' };
     const sale = await this.prisma.sale.findUnique({
       where: { id: saleId },
       include: {
@@ -558,6 +560,7 @@ class ZRAInvoiceService {
    * Submit refund credit note to VSDC — does not update refund status or stock (owned by saleRefund).
    */
   async submitFiscalForRefund(refundId) {
+    if (zraOff()) return { success: false, message: OFF_MESSAGE, code: 'ZRA_OFF' };
     const refund = await this.prisma.refund.findUnique({
       where: { id: refundId },
       include: {
@@ -712,8 +715,8 @@ class ZRAInvoiceService {
 
     return {
       saleId: sale.id,
-      submitted: Boolean(sale.rcptNo),
-      status: sale.rcptNo ? 'SUBMITTED' : 'PENDING',
+      submitted: Boolean(sale.rcptNo) && !isLocalReceiptNo(sale.rcptNo),
+      status: isLocalReceiptNo(sale.rcptNo) ? 'NOT_SENT' : sale.rcptNo ? 'SUBMITTED' : 'PENDING',
       rcptNo: sale.rcptNo,
       rcptSign: sale.rcptSign,
       qrCode: sale.qrCode,
@@ -952,6 +955,7 @@ class ZRAInvoiceService {
    * Does not update DebitNote status (owned by lib/saleDebitNote.js).
    */
   async submitFiscalForDebitNote(debitNoteId) {
+    if (zraOff()) return { success: false, message: OFF_MESSAGE, code: 'ZRA_OFF' };
     const debitNote = await this.prisma.debitNote.findUnique({
       where: { id: debitNoteId },
       include: {

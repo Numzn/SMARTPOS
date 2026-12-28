@@ -786,7 +786,7 @@ const CheckoutModal = ({
               {!receiptVm && !receiptLoading && !usingMockData && (
                 <div className="border border-surface-border rounded p-3 text-xs text-left max-w-xs mx-auto space-y-1">
                   <div className="flex justify-between">
-                    <span className="text-gray-500">ZRA</span>
+                    <span className="text-gray-500">{zraReceipt?.startsWith('NZ-') ? 'Receipt (not sent to ZRA)' : 'ZRA'}</span>
                     <span className="font-medium text-emerald-700">
                       {zraReceipt || 'Submitted'}
                     </span>

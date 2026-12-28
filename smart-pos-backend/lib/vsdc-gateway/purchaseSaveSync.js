@@ -25,6 +25,7 @@ const endpointAdapter = require('./endpointAdapter');
 const auditService = require('../../services/auditService');
 const { buildSavePurchasePayload } = require('./payloadBuilders/savePurchase');
 const { validateSavePurchasePayload } = require('./validators/savePurchase');
+const { zraOff, OFF_MESSAGE } = require('../zraMode');
 
 function vsdcCtx() {
   const vsdcService = require('../../services/vsdcService');
@@ -108,6 +109,7 @@ async function recordAudit(grnId, payload, error) {
  * a retry is picked up again by getPendingGrns().
  */
 async function syncGrnById(grnId) {
+  if (zraOff()) return { ok: false, skipped: true, grnId, error: OFF_MESSAGE };
   const grn = await prisma.goodsReceivedNote.findUnique({ where: { id: grnId }, include: GRN_INCLUDE });
   if (!grn) return { ok: false, error: 'GRN not found' };
   if (grn.zraSyncedAt) return { ok: true, skipped: true, grnId };
@@ -174,6 +176,7 @@ async function syncPendingGrns(options = {}) {
  * second/competing idempotency or retry mechanism needed.
  */
 function syncAfterReceive(grnId) {
+  if (zraOff()) return;
   syncGrnById(grnId).catch((err) => {
     console.warn('[purchaseSaveSync] post-receive sync failed:', err.message);
   });

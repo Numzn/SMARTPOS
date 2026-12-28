@@ -15,6 +15,7 @@ const { getBusinessProfile } = require('../lib/ensureBusinessProfile');
  */
 router.get('/status', authenticateToken, requirePermission('zra:status'), async (req, res) => {
   try {
+    if (require('../lib/zraMode').zraOff()) return res.json({ off: true, initialized: false });
     const status = await vsdcService.getDeviceStatus();
     res.json(status);
   } catch (error) {

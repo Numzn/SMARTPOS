@@ -3,6 +3,7 @@
  */
 
 const { getBusinessProfile } = require('../ensureBusinessProfile');
+const { isLocalReceiptNo } = require('../zraMode');
 
 function extractVsdcField(vsdcResponse, ...keys) {
   if (!vsdcResponse || typeof vsdcResponse !== 'object') return null;
@@ -69,6 +70,17 @@ function computeDiscountRate(discount, subtotal) {
   return Math.round((discount / subtotal) * 10000) / 100;
 }
 
+/**
+ * A document that never went to ZRA (see lib/zraMode.js) must not look like one that did: no fiscal
+ * block, its own title (receiptTitle reads notZra), and a line saying so.
+ */
+function footerLines(business, local, originalReceiptNo = null) {
+  const lines = Array.isArray(business.footerLines) ? business.footerLines : [];
+  if (!local) return lines;
+  const original = originalReceiptNo ? [`Original receipt: ${originalReceiptNo}`] : [];
+  return ['This is not a ZRA tax invoice.', ...original, ...lines];
+}
+
 async function loadBusinessContext() {
   return getBusinessProfile();
 }
@@ -110,12 +122,13 @@ async function buildSaleReceiptSource(sale, business) {
       change: sale.changeAmount,
     },
     fiscal: {
-      enabled: Boolean(business.zraEnabled),
+      enabled: Boolean(business.zraEnabled) && !isLocalReceiptNo(sale.rcptNo),
+      notZra: isLocalReceiptNo(sale.rcptNo),
       mode: 'ONLINE',
       submissionStatus: mapSubmissionStatus(sale.status),
       submissionTime: sale.vsdcTimestamp,
       sdcId: extractVsdcField(vsdc, 'sdcId', 'sdicId', 'zraSdcId'),
-      fiscalReceiptNo: sale.rcptNo,
+      fiscalReceiptNo: isLocalReceiptNo(sale.rcptNo) ? null : sale.rcptNo,
       receiptSignature: sale.rcptSign,
       internalData: sale.intrlData,
       verificationCode: extractVsdcField(vsdc, 'verificationCode', 'vfnCode'),
@@ -127,7 +140,7 @@ async function buildSaleReceiptSource(sale, business) {
       address: sale.customer?.address || null,
     },
     footer: {
-      lines: Array.isArray(business.footerLines) ? business.footerLines : [],
+      lines: footerLines(business, isLocalReceiptNo(sale.rcptNo)),
       showPoweredBy: business.showPoweredBy,
       receiptVersion: business.receiptVersion,
     },
@@ -178,12 +191,13 @@ async function buildRefundReceiptSource(refund, business) {
       change: null,
     },
     fiscal: {
-      enabled: Boolean(business.zraEnabled),
+      enabled: Boolean(business.zraEnabled) && !isLocalReceiptNo(refund.rcptNo),
+      notZra: isLocalReceiptNo(refund.rcptNo),
       mode: 'ONLINE',
       submissionStatus: mapSubmissionStatus(refund.status),
       submissionTime: refund.vsdcTimestamp,
       sdcId: extractVsdcField(vsdc, 'sdcId', 'sdicId', 'zraSdcId'),
-      fiscalReceiptNo: refund.rcptNo,
+      fiscalReceiptNo: isLocalReceiptNo(refund.rcptNo) ? null : refund.rcptNo,
       receiptSignature: refund.rcptSign,
       internalData: refund.intrlData,
       verificationCode: extractVsdcField(vsdc, 'verificationCode', 'vfnCode'),
@@ -195,7 +209,7 @@ async function buildRefundReceiptSource(refund, business) {
       address: original.customer?.address || null,
     },
     footer: {
-      lines: Array.isArray(business.footerLines) ? business.footerLines : [],
+      lines: footerLines(business, isLocalReceiptNo(refund.rcptNo), original.rcptNo),
       showPoweredBy: business.showPoweredBy,
       receiptVersion: business.receiptVersion,
     },
@@ -246,12 +260,13 @@ async function buildDebitNoteReceiptSource(debitNote, business) {
       change: null,
     },
     fiscal: {
-      enabled: Boolean(business.zraEnabled),
+      enabled: Boolean(business.zraEnabled) && !isLocalReceiptNo(debitNote.rcptNo),
+      notZra: isLocalReceiptNo(debitNote.rcptNo),
       mode: 'ONLINE',
       submissionStatus: mapSubmissionStatus(debitNote.status),
       submissionTime: debitNote.vsdcTimestamp,
       sdcId: extractVsdcField(vsdc, 'sdcId', 'sdicId', 'zraSdcId'),
-      fiscalReceiptNo: debitNote.rcptNo,
+      fiscalReceiptNo: isLocalReceiptNo(debitNote.rcptNo) ? null : debitNote.rcptNo,
       receiptSignature: debitNote.rcptSign,
       internalData: debitNote.intrlData,
       verificationCode: extractVsdcField(vsdc, 'verificationCode', 'vfnCode'),
@@ -263,7 +278,7 @@ async function buildDebitNoteReceiptSource(debitNote, business) {
       address: original.customer?.address || null,
     },
     footer: {
-      lines: Array.isArray(business.footerLines) ? business.footerLines : [],
+      lines: footerLines(business, isLocalReceiptNo(debitNote.rcptNo), original.rcptNo),
       showPoweredBy: business.showPoweredBy,
       receiptVersion: business.receiptVersion,
     },

@@ -274,6 +274,9 @@ router.post('/:id/zra-sync', authenticateToken, requirePermission('zra:sync'), a
       });
     }
 
+    const { zraOff, OFF_MESSAGE } = require('../lib/zraMode');
+    if (zraOff()) return res.status(409).json({ error: OFF_MESSAGE, code: 'ZRA_OFF' });
+
     const vsdcGateway = require('../lib/vsdc-gateway');
     const actor = { id: actorId(req), name: req.user?.name, email: req.user?.email };
 

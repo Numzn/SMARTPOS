@@ -85,6 +85,11 @@ const ProductsTable = ({
                   <td className="px-6 py-4 whitespace-nowrap">
                     <div className="text-xs space-y-1">
                       {(() => {
+                        if (product.zraRequired === false) {
+                          return (
+                            <span className="inline-flex px-2 py-1 rounded-full bg-amber-50 text-amber-800">ZRA off</span>
+                          );
+                        }
                         const reg = getRegistrationStatusBadge(product.zraRegistrationStatus);
                         return (
                           <div className="flex items-center gap-2">
@@ -114,7 +119,7 @@ const ProductsTable = ({
                           </div>
                         );
                       })()}
-                      {product.zraRegistrationError && (
+                      {product.zraRequired !== false && product.zraRegistrationError && (
                         <div className="text-red-600">{product.zraRegistrationError}</div>
                       )}
                       <div className="text-gray-500">

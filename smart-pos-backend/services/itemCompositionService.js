@@ -1,6 +1,7 @@
 const prisma = require('../lib/prisma')
 const vsdcService = require('./vsdcService')
 const endpointAdapter = require('../lib/vsdc-gateway/endpointAdapter')
+const { zraOff } = require('../lib/zraMode')
 
 /**
  * VSDC Item Composition — Section 6.5, POST /items/saveItemComposition.
@@ -54,6 +55,14 @@ class ItemCompositionService {
       create: { parentProductId, componentProductId, quantity: numericQuantity },
       update: { quantity: numericQuantity, zraRegistrationStatus: 'PENDING', zraRegistrationError: null },
     })
+
+    // Saved here only; it stays PENDING until it is sent with ZRA switched on.
+    if (zraOff()) {
+      return prisma.productComposition.findUnique({
+        where: { id: row.id },
+        include: { componentProduct: { select: { id: true, name: true, sku: true, unit: true } } },
+      })
+    }
 
     await vsdcService.prime()
     const vsdcPayload = {

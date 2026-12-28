@@ -19,6 +19,7 @@ const zraInvoiceService = require('../services/zraInvoice');
 const vsdcService = require('../services/vsdcService');
 const { taxTypeFor, priceLines } = require('./tax');
 const zraDevice = require('./zraDevice');
+const { zraOff, localResult } = require('./zraMode');
 const { currentTenantId } = require('./tenantContext');
 
 const saleInclude = {
@@ -199,7 +200,7 @@ async function validateAndLockTillSession(tx, sessionId, userId, items) {
 async function createPendingSale(body) {
   const parsed = parseSalePayload(body);
   // A business with no ZRA tax device cannot sell: stop here, before stock is reserved.
-  await zraDevice.assertConfigured(currentTenantId());
+  if (!zraOff()) await zraDevice.assertConfigured(currentTenantId());
 
   return prisma.$transaction(async (tx) => {
     const branchId = parsed.branchId || defaultBranchCode();
@@ -448,7 +449,7 @@ async function completeSaleAfterFiscalSuccess(saleId, zra, fiscalPayload = {}, b
         rcptSign: zra.rcptSign ?? null,
         intrlData: zra.intrlData ?? null,
         qrCode: zra.qrCode,
-        vsdcTimestamp: new Date(),
+        vsdcTimestamp: zra.local ? null : new Date(),
         vsdcRcptPbctDate: parseVsdcDate(zra.vsdcRcptPbctDate),
         vsdcRequest: fiscalPayload.vsdcRequest ?? undefined,
         vsdcResponse: fiscalPayload.vsdcResponse ?? undefined,
@@ -482,7 +483,7 @@ async function completeSaleAfterFiscalSuccess(saleId, zra, fiscalPayload = {}, b
   });
 
   const stockSyncService = require('../services/stockSyncService');
-  stockSyncService.syncAfterSale(sale.id, branchId);
+  if (!zra.local) stockSyncService.syncAfterSale(sale.id, branchId);
 
   try {
     const { createSnapshotFromSource } = require('./receipt/snapshot');
@@ -499,7 +500,8 @@ async function completeSaleAfterFiscalSuccess(saleId, zra, fiscalPayload = {}, b
  * Stock is reserved before VSDC and deducted only after VSDC success.
  */
 async function finalizeSaleFiscally(saleId, { branchId = defaultBranchCode() } = {}) {
-  const ready = await vsdcService.isDeviceReady();
+  const off = zraOff();
+  const ready = off || (await vsdcService.isDeviceReady());
   if (!ready) {
     const init = await vsdcService.ensureDeviceInitialized();
     if (!init.success) {
@@ -535,6 +537,13 @@ async function finalizeSaleFiscally(saleId, { branchId = defaultBranchCode() } =
   if (!['PENDING', 'FISCAL_FAILED', 'FISCAL_SUBMITTING'].includes(sale.status)) {
     const err = new Error(`Sale cannot be fiscalized in status ${sale.status}`);
     err.status = 400;
+    throw err;
+  }
+
+  // An invoice number means this sale was on its way to ZRA and may have arrived.
+  if (off && sale.fiscalInvcNo) {
+    const err = new Error('This sale was already being sent to ZRA, so it cannot be completed while ZRA is switched off.');
+    err.status = 409;
     throw err;
   }
 
@@ -581,6 +590,26 @@ async function finalizeSaleFiscally(saleId, { branchId = defaultBranchCode() } =
         fiscal: { success: false, error: failed.fiscalError },
       };
     }
+  }
+
+  if (off) {
+    try {
+      sale = await completeSaleAfterFiscalSuccess(saleId, localResult(saleId), {}, branchId);
+    } catch (completeErr) {
+      await prisma.$transaction(async (tx) => {
+        await releaseStockReservationForSale(tx, sale, branchId);
+      });
+      await prisma.sale.update({
+        where: { id: saleId },
+        data: { status: 'FISCAL_FAILED', fiscalError: completeErr.message },
+      });
+      throw completeErr;
+    }
+    return {
+      success: true,
+      sale,
+      fiscal: { success: true, sentToZra: false, rcptNo: sale.rcptNo, qrCode: null, receiptNumber: sale.rcptNo },
+    };
   }
 
   await prisma.sale.update({
@@ -646,7 +675,7 @@ async function finalizeSaleFiscally(saleId, { branchId = defaultBranchCode() } =
  */
 async function createGatedPendingSale(body) {
   // First of all: a business with no ZRA tax device is told so, not "item not registered" or "no stock".
-  await zraDevice.assertConfigured(currentTenantId());
+  if (!zraOff()) await zraDevice.assertConfigured(currentTenantId());
   const branchId = body.branchId || defaultBranchCode();
   const parsed = parseSalePayload(body);
   await assertSufficientStock(parsed.items, branchId);

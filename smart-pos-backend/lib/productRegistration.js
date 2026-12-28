@@ -3,6 +3,7 @@
  */
 
 const prisma = require('./prisma');
+const { zraOff, OFF_MESSAGE } = require('./zraMode');
 const { taxTypeFor } = require('./tax');
 const {
   getProductClassification,
@@ -11,7 +12,7 @@ const {
 } = require('./productRegistrationState');
 
 function isRegistrationStrict() {
-  return process.env.ZRA_REGISTRATION_STRICT !== 'false';
+  return !zraOff() && process.env.ZRA_REGISTRATION_STRICT !== 'false';
 }
 
 function isProductRegistered(product) {
@@ -55,6 +56,11 @@ function validateRegistrationFields(product) {
 }
 
 async function registerProductWithVsdc(productId) {
+  // Left as it is, not marked failed: "Register pending" picks it up once ZRA is switched on.
+  if (zraOff()) {
+    return { success: false, status: 'PENDING', skipped: true, error: OFF_MESSAGE, code: 'ZRA_OFF' };
+  }
+
   const product = await prisma.product.findUnique({
     where: { id: productId },
     include: { category: true },
@@ -93,7 +99,7 @@ async function registerProductWithVsdc(productId) {
 }
 
 async function assertRegisteredProducts(items, prismaClient = prisma) {
-  if (!Array.isArray(items) || items.length === 0) return;
+  if (zraOff() || !Array.isArray(items) || items.length === 0) return;
 
   const unregistered = [];
 

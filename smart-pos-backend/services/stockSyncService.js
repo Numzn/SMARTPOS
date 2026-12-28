@@ -4,6 +4,7 @@ const auditService = require('./auditService');
 const zraCodesService = require('./zraCodesService');
 const prisma = require('../lib/prisma');
 const { taxTypeFor } = require('../lib/tax');
+const { zraOff, OFF_MESSAGE } = require('../lib/zraMode');
 
 const PRODUCT_SELECT = {
   id: true,
@@ -197,6 +198,8 @@ async function submitMasterToVsdc(payload) {
 }
 
 async function syncMovementById(movementId) {
+  if (zraOff()) return { ok: false, skipped: true, movementId, error: OFF_MESSAGE };
+
   const movement = await prisma.stockMovement.findUnique({
     where: { id: movementId },
     include: { product: { select: PRODUCT_SELECT } },
@@ -254,6 +257,7 @@ async function syncRecentMovements(options = {}) {
 
 /** Fire-and-forget sync for a sale reference; never throws. */
 function syncAfterSale(saleId, branchId = defaultBranchCode()) {
+  if (zraOff()) return;
   syncRecentMovements({ referenceId: saleId, branchId }).catch((err) => {
     console.warn('[stockSyncService] post-sale sync failed:', err.message);
   });
@@ -261,6 +265,7 @@ function syncAfterSale(saleId, branchId = defaultBranchCode()) {
 
 /** Fire-and-forget sync for one or more movement ids; never throws. */
 function syncAfterMovements(movementIds, branchId = defaultBranchCode()) {
+  if (zraOff()) return;
   const ids = (Array.isArray(movementIds) ? movementIds : [movementIds]).filter(Boolean);
   if (ids.length === 0) return;
 

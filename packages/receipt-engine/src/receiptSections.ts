@@ -8,6 +8,12 @@ export function copyLabel(vm: ReceiptViewModel): string | null {
 }
 
 export function receiptTitle(vm: ReceiptViewModel): string {
+  // Never call a document that did not go to ZRA a tax invoice.
+  if (vm.fiscal.notZra) {
+    if (vm.receiptMeta.receiptType === 'CREDIT_NOTE') return 'REFUND RECEIPT';
+    if (vm.receiptMeta.receiptType === 'DEBIT_NOTE') return 'ADDITIONAL CHARGE';
+    return 'SALES RECEIPT';
+  }
   switch (vm.receiptMeta.receiptType) {
     case 'CREDIT_NOTE':
       return 'CREDIT NOTE';

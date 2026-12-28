@@ -1,18 +1,20 @@
 // Product validation utilities
 
-export const validateProductForm = (productData) => {
+// A new product needs a name and a price; the server fills in a blank SKU or category.
+export const validateProductForm = (productData, { zraOff = false, isEdit = false } = {}) => {
   const errors = {};
   
   if (!productData.name.trim()) errors.name = 'Product name is required';
-  if (!productData.sku.trim()) errors.sku = 'SKU is required';
+  if (isEdit && !productData.sku.trim()) errors.sku = 'SKU is required';
   if (!productData.price || parseFloat(productData.price) <= 0) {
     errors.price = 'Valid price is required';
   }
-  if (!productData.categoryId) errors.categoryId = 'Category is required';
+  if (isEdit && !productData.categoryId) errors.categoryId = 'Category is required';
   // Mirrors lib/productRegistration.js validateRegistrationFields on the
   // backend (enforced there whenever ZRA_REGISTRATION_STRICT !== 'false',
   // the default) — catch it client-side too instead of round-tripping.
-  if (!productData.zraClassificationCode) {
+  // Not needed while ZRA is switched off on the server.
+  if (!zraOff && !productData.zraClassificationCode) {
     errors.zraClassificationCode = 'ZRA classification code is required — search and select one';
   }
   if (productData.hasExpiry && (!productData.shelfLifeDays || parseInt(productData.shelfLifeDays) <= 0)) {
@@ -54,6 +56,7 @@ export const filterProducts = (products, categories, searchTerm, filterBy) => {
 export const getInitialProductData = () => ({
   name: '',
   sku: '',
+  barcode: '',
   price: '',
   cost: '',
   categoryId: '',
@@ -91,8 +94,9 @@ export const getStockStatus = (inventory, productId) => {
 };
 
 /** Cashier / product list: uses API lowStockAlert or minStockLevel vs current stock. */
+// The server marks products zraRequired: false while ZRA is switched off.
 export const isProductRegisteredForSale = (product) =>
-  product?.zraRegistrationStatus === 'REGISTERED';
+  product?.zraRequired === false || product?.zraRegistrationStatus === 'REGISTERED';
 
 export const getRegistrationStatusBadge = (status) => {
   switch (status) {

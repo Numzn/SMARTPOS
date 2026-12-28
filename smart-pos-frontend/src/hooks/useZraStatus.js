@@ -23,7 +23,7 @@ export function useZraStatus({ enabled }) {
       try {
         const status = await fetchVsdcStatus();
         if (!cancelled) {
-          setZraStatus(status.initialized ? 'connected' : 'not initialized');
+          setZraStatus(status.off ? 'off' : status.initialized ? 'connected' : 'not initialized');
         }
       } catch (err) {
         if (cancelled) return;

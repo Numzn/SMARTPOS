@@ -118,6 +118,8 @@ services:
       VSDC_PASSWORD: ${VSDC_PASSWORD:-dev-password}
       BUSINESS_TPIN: ${BUSINESS_TPIN:-1000000000}
       BRANCH_ID: ${BRANCH_ID:-000}
+      # "off" while ZRA has not yet granted access: sell without sending anything (lib/zraMode.js).
+      ZRA_SUBMISSION: "${ZRA_SUBMISSION:-on}"
       SEED_ON_BOOT: ${SEED_ON_BOOT:-true}
     # Dev bind-mount — see mock-vsdc's identical comment above.
     volumes:

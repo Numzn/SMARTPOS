@@ -8,6 +8,7 @@
 const prisma = require('./prisma');
 const zraInvoiceService = require('../services/zraInvoice');
 const vsdcService = require('../services/vsdcService');
+const { zraOff, isLocalReceiptNo, localResult } = require('./zraMode');
 const { round4, taxTypeFor, taxRateFor } = require('./tax');
 
 const debitNoteInclude = {
@@ -160,7 +161,7 @@ async function completeDebitNoteAfterFiscalSuccess(debitNoteId, zra, fiscalPaylo
       rcptSign: zra.rcptSign ?? null,
       intrlData: zra.intrlData ?? null,
       qrCode: zra.qrCode,
-      vsdcTimestamp: new Date(),
+      vsdcTimestamp: zra.local ? null : new Date(),
       vsdcRcptPbctDate: parseVsdcDate(zra.vsdcRcptPbctDate),
       vsdcRequest: fiscalPayload.vsdcRequest ?? undefined,
       vsdcResponse: fiscalPayload.vsdcResponse ?? undefined,
@@ -181,16 +182,6 @@ async function completeDebitNoteAfterFiscalSuccess(debitNoteId, zra, fiscalPaylo
 }
 
 async function finalizeDebitNoteFiscally(debitNoteId) {
-  const ready = await vsdcService.isDeviceReady();
-  if (!ready) {
-    const init = await vsdcService.ensureDeviceInitialized();
-    if (!init.success) {
-      const err = new Error(init.error || 'VSDC device not initialized');
-      err.status = 503;
-      throw err;
-    }
-  }
-
   let debitNote = await prisma.debitNote.findUnique({
     where: { id: debitNoteId },
     include: debitNoteInclude,
@@ -214,6 +205,31 @@ async function finalizeDebitNoteFiscally(debitNoteId) {
     const err = new Error(`Debit note cannot be fiscalized in status ${debitNote.status}`);
     err.status = 400;
     throw err;
+  }
+
+  // It follows the sale it adjusts: one that never went to ZRA has nothing to tell ZRA about.
+  if (isLocalReceiptNo(debitNote.sale?.rcptNo)) {
+    debitNote = await completeDebitNoteAfterFiscalSuccess(debitNoteId, localResult(debitNoteId), {});
+    return {
+      success: true,
+      debitNote,
+      fiscal: { success: true, sentToZra: false, rcptNo: debitNote.rcptNo, qrCode: null, receiptNumber: debitNote.rcptNo },
+    };
+  }
+
+  if (zraOff()) {
+    const err = new Error('The original sale was sent to ZRA, so this debit note must be too. Switch ZRA back on first.');
+    err.status = 409;
+    throw err;
+  }
+
+  if (!(await vsdcService.isDeviceReady())) {
+    const init = await vsdcService.ensureDeviceInitialized();
+    if (!init.success) {
+      const err = new Error(init.error || 'VSDC device not initialized');
+      err.status = 503;
+      throw err;
+    }
   }
 
   await prisma.debitNote.update({

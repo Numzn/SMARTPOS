@@ -1,9 +1,11 @@
+const crypto = require('crypto');
 const express = require('express');
 const router = express.Router();
 const prisma = require('../lib/prisma');
 const { authenticateToken, requirePermission } = require('../middleware/auth');
 const auditService = require('../services/auditService');
 const { resolveProductStock, defaultBranchCode } = require('../lib/productStockView');
+const { zraOff, OFF_MESSAGE } = require('../lib/zraMode');
 const { planProductImport, applyProductImport, exportProductsCsv } = require('../lib/productImport');
 const {
   registerProductWithVsdc,
@@ -57,6 +59,24 @@ async function assertProductZraCodes({ zraClassificationCode, taxType, zraPackag
     ])
   ).filter(Boolean);
   return errors;
+}
+
+/** A product code for someone who does not keep their own, e.g. BREAD-4F2A9C. */
+function makeSku(name) {
+  const stem = String(name).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'ITEM';
+  return `${stem}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+}
+
+async function generalCategoryId() {
+  const find = () => prisma.category.findFirst({ where: { name: 'General' } });
+  const existing = await find();
+  if (existing) return existing.id;
+  try {
+    return (await prisma.category.create({ data: { name: 'General' } })).id;
+  } catch (error) {
+    if (error.code !== 'P2002') throw error;
+    return (await find()).id; // two first products saved at once
+  }
 }
 
 async function registerAfterSave(productId) {
@@ -143,7 +163,8 @@ router.get('/', authenticateToken, async (req, res) => {
       };
     });
 
-    res.json(productsWithInventory);
+    // Tells the till these can be sold although they are not registered with ZRA.
+    res.json(zraOff() ? productsWithInventory.map((p) => ({ ...p, zraRequired: false })) : productsWithInventory);
   } catch (error) {
     console.error('Error fetching products:', error);
     res.status(500).json({ error: 'Failed to fetch products' });
@@ -230,6 +251,8 @@ router.post('/import', authenticateToken, requirePermission('products:write'), a
  */
 router.post('/bulk-register', authenticateToken, requirePermission('products:write'), async (req, res) => {
   try {
+    if (zraOff()) return res.status(409).json({ error: OFF_MESSAGE, code: 'ZRA_OFF' });
+
     const limit = Math.min(500, Math.max(1, parseInt(req.body?.limit, 10) || 200));
 
     const candidates = await prisma.product.findMany({
@@ -332,7 +355,7 @@ router.get('/:id', authenticateToken, async (req, res) => {
       lowStockAlert: stockView.lowStockAlert,
     };
 
-    res.json(productWithInventory);
+    res.json(zraOff() ? { ...productWithInventory, zraRequired: false } : productWithInventory);
   } catch (error) {
     console.error('Error fetching product:', error);
     res.status(500).json({ error: 'Failed to fetch product' });
@@ -348,9 +371,7 @@ router.post('/', authenticateToken, requirePermission('products:write'), async (
       description, 
       price, 
       cost, 
-      sku, 
       barcode, 
-      categoryId,
       taxRate,
       isActive,
       // ZRA Compliance fields
@@ -366,9 +387,9 @@ router.post('/', authenticateToken, requirePermission('products:write'), async (
     } = req.body;
 
     // Validation
-    if (!name || !sku || !price || !categoryId) {
+    if (!name?.trim() || !price) {
       return res.status(400).json({ 
-        error: 'Missing required fields: name, sku, price, and category are required' 
+        error: 'Missing required fields: name and price are required' 
       });
     }
 
@@ -390,8 +411,12 @@ router.post('/', authenticateToken, requirePermission('products:write'), async (
       });
     }
 
+    // A new product needs only a name and a price: the rest is filled in when left blank.
+    const sku = req.body.sku?.trim() || makeSku(name);
+    const categoryId = req.body.categoryId || (await generalCategoryId());
+
     const draftProduct = {
-      sku: sku.trim().toUpperCase(),
+      sku: sku.toUpperCase(),
       zraClassificationCode: zraClassificationCode?.trim() || null,
       zraItemClassification: zraClassificationCode?.trim() || null,
       zraPackageUnit: req.body.zraPackageUnit || 'EA',
@@ -916,7 +941,7 @@ router.get('/search/:query', authenticateToken, async (req, res) => {
       include: { category: true }
     });
     
-    res.json(products);
+    res.json(zraOff() ? products.map((p) => ({ ...p, zraRequired: false })) : products);
   } catch (error) {
     console.error('Error searching products:', error);
     res.status(500).json({ error: 'Failed to search products' });

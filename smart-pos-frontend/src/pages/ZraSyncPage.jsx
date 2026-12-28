@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useOutletContext } from 'react-router-dom';
 import { usePermissions } from '../hooks/usePermissions';
 import DeviceSettingsCard from '../components/zraSync/DeviceSettingsCard';
 import DeviceStatusCard from '../components/zraSync/DeviceStatusCard';
@@ -16,6 +17,7 @@ export default function ZraSyncPage() {
   const { viewZRAPage, syncZRA, adminZRA } = canAccess;
   // Saving new device settings refreshes the device status below.
   const [deviceVersion, setDeviceVersion] = useState(0);
+  const zraOff = useOutletContext()?.zraStatus === 'off';
 
   if (!viewZRAPage) {
     return (
@@ -36,6 +38,13 @@ export default function ZraSyncPage() {
           Device initialisation, code lists and branch registration status
         </p>
       </div>
+
+      {zraOff && (
+        <div className="border border-amber-200 bg-amber-50 text-amber-900 rounded-lg p-4 text-sm">
+          ZRA is switched off on this server. Sales are completed without being sent to ZRA, and their
+          receipts say they are not ZRA tax invoices.
+        </div>
+      )}
 
       {!syncZRA && (
         <div className="bg-yellow-50 border border-yellow-200 rounded-md p-4 text-sm text-yellow-800">

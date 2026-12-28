@@ -98,6 +98,7 @@ export function buildReceiptViewModel(source: ReceiptSourceData): ReceiptViewMod
     },
     fiscal: {
       enabled: source.fiscal.enabled ?? true,
+      notZra: source.fiscal.notZra ?? false,
       mode: source.fiscal.mode ?? 'ONLINE',
       submissionStatus: source.fiscal.submissionStatus,
       submissionTime: mapSubmissionTime(source.fiscal.submissionTime),

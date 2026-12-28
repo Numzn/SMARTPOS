@@ -38,6 +38,7 @@ function buildRouter({ authenticateToken, requirePermission } = realAuth) {
   // instead of letting someone build a basket that cannot be sold.
   router.get('/ready', authenticateToken, async (req, res) => {
     try {
+      if (require('../lib/zraMode').zraOff()) return res.json({ ready: true });
       await zraDevice.assertConfigured(req.user.tenantId);
       res.json({ ready: true });
     } catch (err) {

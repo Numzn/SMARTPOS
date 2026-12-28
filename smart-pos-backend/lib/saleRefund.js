@@ -8,6 +8,7 @@ const { round4, taxTypeFor, taxRateFor } = require('./tax');
 const { restoreStockForRefund, defaultBranchCode } = require('./inventoryStock');
 const zraInvoiceService = require('../services/zraInvoice');
 const vsdcService = require('../services/vsdcService');
+const { zraOff, isLocalReceiptNo, localResult } = require('./zraMode');
 
 const refundInclude = {
   user: { select: { id: true, name: true, email: true } },
@@ -117,7 +118,7 @@ function prorateSaleDiscount(originalSale, refundSubtotal) {
 }
 
 async function createPendingRefund(originalSaleId, body) {
-  await require('./zraDevice').assertConfigured(require('./tenantContext').currentTenantId());
+  if (!zraOff()) await require('./zraDevice').assertConfigured(require('./tenantContext').currentTenantId());
   const { userId, reasonCode = '01', reason, items: bodyItems, branchId = defaultBranchCode() } = body;
 
   if (!userId) {
@@ -238,7 +239,7 @@ async function completeRefundAfterFiscalSuccess(refundId, zra, fiscalPayload = {
         rcptSign: zra.rcptSign ?? null,
         intrlData: zra.intrlData ?? null,
         qrCode: zra.qrCode,
-        vsdcTimestamp: new Date(),
+        vsdcTimestamp: zra.local ? null : new Date(),
         vsdcRcptPbctDate: parseVsdcDate(zra.vsdcRcptPbctDate),
         vsdcRequest: fiscalPayload.vsdcRequest ?? undefined,
         vsdcResponse: fiscalPayload.vsdcResponse ?? undefined,
@@ -271,10 +272,12 @@ async function completeRefundAfterFiscalSuccess(refundId, zra, fiscalPayload = {
     return updated;
   });
 
-  const stockSyncService = require('../services/stockSyncService');
-  stockSyncService.syncRecentMovements({ referenceId: refund.id, branchId }).catch((err) => {
-    console.warn('[saleRefund] post-refund stock sync failed:', err.message);
-  });
+  if (!zra.local) {
+    const stockSyncService = require('../services/stockSyncService');
+    stockSyncService.syncRecentMovements({ referenceId: refund.id, branchId }).catch((err) => {
+      console.warn('[saleRefund] post-refund stock sync failed:', err.message);
+    });
+  }
 
   await markSaleRefundedIfFully(refund.originalSaleId);
 
@@ -310,16 +313,6 @@ async function markSaleRefundedIfFully(originalSaleId) {
 }
 
 async function finalizeRefundFiscally(refundId, { branchId = defaultBranchCode() } = {}) {
-  const ready = await vsdcService.isDeviceReady();
-  if (!ready) {
-    const init = await vsdcService.ensureDeviceInitialized();
-    if (!init.success) {
-      const err = new Error(init.error || 'VSDC device not initialized');
-      err.status = 503;
-      throw err;
-    }
-  }
-
   let refund = await prisma.refund.findUnique({
     where: { id: refundId },
     include: refundInclude,
@@ -343,6 +336,31 @@ async function finalizeRefundFiscally(refundId, { branchId = defaultBranchCode()
     const err = new Error(`Refund cannot be fiscalized in status ${refund.status}`);
     err.status = 400;
     throw err;
+  }
+
+  // It follows the sale it adjusts: one that never went to ZRA has nothing to tell ZRA about.
+  if (isLocalReceiptNo(refund.originalSale?.rcptNo)) {
+    refund = await completeRefundAfterFiscalSuccess(refundId, localResult(refundId), {}, branchId);
+    return {
+      success: true,
+      refund,
+      fiscal: { success: true, sentToZra: false, rcptNo: refund.rcptNo, qrCode: null, receiptNumber: refund.rcptNo },
+    };
+  }
+
+  if (zraOff()) {
+    const err = new Error('The original sale was sent to ZRA, so this refund must be too. Switch ZRA back on first.');
+    err.status = 409;
+    throw err;
+  }
+
+  if (!(await vsdcService.isDeviceReady())) {
+    const init = await vsdcService.ensureDeviceInitialized();
+    if (!init.success) {
+      const err = new Error(init.error || 'VSDC device not initialized');
+      err.status = 503;
+      throw err;
+    }
   }
 
   await prisma.refund.update({
