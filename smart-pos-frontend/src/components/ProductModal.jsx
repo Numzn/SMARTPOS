@@ -28,7 +28,8 @@ const ProductModal = ({
   getInventoryInfo,
   zraOff = false,
   onSubmitAndAdd,
-  addedName = ''
+  addedName = '',
+  notice = ''
 }) => {
   const [showMore, setShowMore] = useState(false);
   const nameRef = useRef(null);
@@ -105,6 +106,12 @@ const ProductModal = ({
         {addedName && (
           <p role="status" className="bg-green-50 border border-green-200 text-green-800 rounded-md px-3 py-2 text-sm mb-4">
             Added {addedName}. Enter the next one.
+          </p>
+        )}
+
+        {notice && (
+          <p role="status" className="bg-blue-50 border border-blue-200 text-blue-800 rounded-md px-3 py-2 text-sm mb-4">
+            {notice}
           </p>
         )}
 

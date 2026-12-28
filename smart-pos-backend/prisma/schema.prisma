@@ -2533,6 +2533,8 @@ model Tenant {
   supervisorApprovals SupervisorApproval[]
   approvalAttempts    ApprovalAttempt[]
   tillDevices         TillDevice[]
+  scanSessions        ScanSession[]
+  scanEvents          ScanEvent[]
   deviceEnrolments    DeviceEnrolment[]
   pinLoginAttempts    PinLoginAttempt[]
   invoices Invoice[]
@@ -2810,4 +2812,44 @@ model ZraDeviceSettings {
   updatedAt        DateTime  @updatedAt
 
   @@map("zra_device_settings")
+}
+
+// A phone lent to one Products page as its barcode scanner (lib/scanSession.js).
+// The QR carries a one-time code; the phone trades it for a token that can only
+// send barcodes to this row. Only SHA-256 hashes of either are stored.
+model ScanSession {
+  id             String    @id @default(cuid())
+  tenantId       String
+  userId         String
+  codeHash       String    @unique
+  codeExpiresAt  DateTime
+  tokenHash      String?   @unique
+  pairedAt       DateTime?
+  lastActivityAt DateTime  @default(now())
+  endedAt        DateTime?
+  createdAt      DateTime  @default(now())
+
+  tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  events ScanEvent[]
+
+  @@index([tenantId, userId])
+  @@map("scan_sessions")
+}
+
+// One barcode read by the phone. `clientId` is the phone's own id for the read,
+// so sending it again does not count it twice.
+model ScanEvent {
+  id        Int      @id @default(autoincrement())
+  tenantId  String
+  sessionId String
+  clientId  String
+  barcode   String
+  createdAt DateTime @default(now())
+
+  tenant  Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  session ScanSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, clientId])
+  @@index([tenantId])
+  @@map("scan_events")
 }

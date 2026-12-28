@@ -84,6 +84,7 @@ app.use('/api/till', tillLockRoutes);
 app.use('/api/till', tillApprovalRoutes);
 app.use('/api/registers', registerRoutes);
 app.use('/api/devices', require('./routes/devices')); // till enrolment and cashier PIN sign-in
+app.use('/api/scan-sessions', require('./routes/scanSessions')); // a phone as the barcode scanner
 app.use('/api/forecourt', forecourtRoutes);
 app.use('/api/platform', platformRoutes);
 app.use('/api/public', publicRoutes);

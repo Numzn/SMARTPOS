@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { Download, Upload, Satellite, Plus, Package, CheckCircle2, Tag, AlertTriangle, Search } from 'lucide-react';
+import { Download, Upload, Satellite, Smartphone, Plus, Package, CheckCircle2, Tag, AlertTriangle, Search } from 'lucide-react';
 import ProductImportModal from '../components/products/ProductImportModal';
 import BulkRegisterModal from '../components/products/BulkRegisterModal';
 import { productImportApi } from '../services/productImportService';
 import ProductModal from '../components/ProductModal';
+import PhoneScanPanel from '../components/products/PhoneScanPanel';
+import { planScan, withBarcode } from '../utils/phoneScan';
 import ProductsTable from '../components/ProductsTable';
 import ItemCompositionModal from '../components/products/ItemCompositionModal';
 import StatCard from '../components/ui/StatCard';
@@ -239,6 +241,42 @@ const ProductsPage = () => {
     setShowEditModal(true);
   };
 
+  // Barcodes from the phone, waiting to be used (see utils/phoneScan.js).
+  const [phoneScanning, setPhoneScanning] = useState(false);
+  const [scans, setScans] = useState([]);
+  const [scanNote, setScanNote] = useState('');
+  const addScan = useCallback((scan) => setScans((queue) => [...queue, scan]), []);
+
+  useEffect(() => {
+    // Not while saving: the form is about to be cleared.
+    if (!scans.length || saving || loading) return;
+    const [scan, ...rest] = scans;
+    const plan = planScan(scan, { products, addOpen: showAddModal, editOpen: showEditModal, data: productData });
+    if (plan.action === 'wait') {
+      setScanNote(`Scanned ${scan.barcode}. Save or close this product first.`);
+      return;
+    }
+    setScans(rest);
+    if (plan.action === 'edit') {
+      setShowAddModal(false);
+      setErrors({});
+      openEditModal(plan.product);
+      setScanNote(`You already have ${plan.product.name}.`);
+    } else if (plan.action === 'add' || plan.action === 'fill') {
+      if (plan.action === 'add') {
+        setErrors({});
+        setAddedName('');
+        setShowAddModal(true);
+      }
+      setProductData((data) => withBarcode(plan.action === 'add' ? getInitialProductData() : data, scan.barcode));
+      setScanNote(`Barcode ${scan.barcode} scanned.`);
+    }
+  }, [scans, saving, loading, showAddModal, showEditModal, productData, products]);
+
+  useEffect(() => {
+    if (!showAddModal && !showEditModal) setScanNote('');
+  }, [showAddModal, showEditModal]);
+
   // Utility functions using imported helpers
   const getInventoryInfoForProduct = (productId) => getInventoryInfo(inventory, productId);
   const getStockStatusForProduct = (productId) => getStockStatus(inventory, productId);
@@ -305,7 +343,7 @@ const ProductsPage = () => {
           <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Product Catalog</h1>
           <p className="text-gray-600">Manage your product information and pricing</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button onClick={handleExport} className="btn btn-secondary">
             <Download className="w-4 h-4" strokeWidth={1.5} />
             Export
@@ -325,12 +363,26 @@ const ProductsPage = () => {
               )}
             </button>
           )}
+          <button onClick={() => setPhoneScanning(true)} disabled={phoneScanning} className="btn btn-secondary">
+            <Smartphone className="w-4 h-4" strokeWidth={1.5} />
+            Scan with phone
+          </button>
           <button onClick={() => { setAddedName(''); setShowAddModal(true); }} className="btn btn-primary">
             <Plus className="w-4 h-4" strokeWidth={1.5} />
             Add Product
           </button>
         </div>
       </div>
+
+      {phoneScanning && (
+        <PhoneScanPanel
+          onScan={addScan}
+          onClose={() => {
+            setPhoneScanning(false);
+            setScans([]);
+          }}
+        />
+      )}
 
       {/* Stats Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -429,6 +481,7 @@ const ProductsPage = () => {
               onSubmit={() => handleCreateProduct()}
               onSubmitAndAdd={() => handleCreateProduct(true)}
               addedName={addedName}
+              notice={scanNote}
               categories={categories}
               getInventoryInfo={getInventoryInfoForProduct}
             />
@@ -446,6 +499,7 @@ const ProductsPage = () => {
               onSubmit={handleUpdateProduct}
               categories={categories}
               selectedProduct={selectedProduct}
+              notice={scanNote}
               getInventoryInfo={getInventoryInfoForProduct}
             />
           </div>
