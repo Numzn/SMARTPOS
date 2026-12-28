@@ -35,6 +35,10 @@ jobs:
       - name: Install workspace dependencies
         run: npm ci
 
+      # The backend tests and the frontend build both import its built output.
+      - name: Build the receipt engine
+        run: npm run build -w @smartpos/receipt-engine
+
       - name: Generate Prisma client
         working-directory: smart-pos-backend
         run: npx prisma generate
