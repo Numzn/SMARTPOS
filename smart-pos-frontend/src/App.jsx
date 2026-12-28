@@ -60,7 +60,9 @@ function App() {
   return (
     <AuthProvider>
       <Router future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
-        <div className="min-h-screen bg-surface">
+        {/* dvh, as in the app shell: a phone counts its address bar in 100vh, so the page would
+            scroll by the bar's height and lift the bottom tabs off the bottom of the screen. */}
+        <div className="min-h-screen supports-[height:100dvh]:min-h-dvh bg-surface">
           <Routes>
             {/* Public Routes */}
             <Route path="/login" element={<LoginForm />} />
