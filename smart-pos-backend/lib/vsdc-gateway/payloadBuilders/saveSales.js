@@ -1,20 +1,10 @@
 const NUM = (n, d = 4) => Math.round(Number(n || 0) * 10 ** d) / 10 ** d;
 const endpointAdapter = require('../endpointAdapter');
+const { taxRateFor } = require('../../tax');
+const { zraDate, zraDateTime } = require('../../zraTime');
 
-function padDateTime(d = new Date()) {
-  const x = d instanceof Date ? d : new Date(d);
-  const p = (n) => String(n).padStart(2, '0');
-  return (
-    `${x.getFullYear()}${p(x.getMonth() + 1)}${p(x.getDate())}` +
-    `${p(x.getHours())}${p(x.getMinutes())}${p(x.getSeconds())}`
-  );
-}
-
-function padDate(d = new Date()) {
-  const x = d instanceof Date ? d : new Date(d);
-  const p = (n) => String(n).padStart(2, '0');
-  return `${x.getFullYear()}${p(x.getMonth() + 1)}${p(x.getDate())}`;
-}
+const padDateTime = zraDateTime;
+const padDate = zraDate;
 
 const BUCKET_KEYS = ['A', 'B', 'C1', 'C2', 'C3', 'D', 'Rvat', 'E', 'F'];
 
@@ -63,12 +53,16 @@ function bucketKey(vatCatCd) {
   return 'A';
 }
 
+// Payment method codes, spec 6.9.
 function mapPayment(paymentMethod) {
-  const m = String(paymentMethod || 'cash').toLowerCase();
-  if (m.includes('card')) return '02';
-  if (m.includes('bank')) return '03';
-  if (m.includes('mobile')) return '04';
-  return '01';
+  const m = String(paymentMethod || 'CASH').toUpperCase();
+  if (/^0[1-8]$/.test(m)) return m;
+  if (m === 'CASH') return '01';
+  if (m === 'CREDIT') return '02';
+  if (m.includes('CARD')) return '05';
+  if (m.includes('MOBILE') || m.includes('WALLET')) return '06';
+  if (m.includes('BANK')) return '08';
+  return '07';
 }
 
 /**
@@ -88,7 +82,16 @@ function buildSaveSalesPayload(invoiceData, vsdcCtx) {
     const vatTaxblAmt = NUM(item.taxableAmount ?? item.taxblAmt ?? 0);
     const vatAmt = NUM(item.taxAmount ?? item.taxAmt ?? 0);
     const totAmt = NUM(item.totalAmount ?? item.totAmt ?? 0);
-    const prc = NUM(item.unitPrice ?? item.prc ?? 0);
+    const qty = Number(item.quantity ?? item.qty ?? 0);
+
+    // ZRA's prc, splyAmt and dcAmt include VAT (spec 5.9). SmartPOS keeps prices without it,
+    // so they are grossed up here by the same proportion as the line's own total.
+    const exclDiscount = Number(item.discountAmount ?? item.dcAmt ?? 0);
+    const exclSupply = Number(item.supplyAmount ?? item.splyAmt ?? Number(item.unitPrice ?? item.prc ?? 0) * qty);
+    const factor = vatTaxblAmt > 0 ? totAmt / vatTaxblAmt : 1 + taxRateFor(vatCatCd) / 100;
+    const splyAmt = exclDiscount > 0 ? NUM(exclSupply * factor) : totAmt;
+    const dcAmt = NUM(Math.max(0, splyAmt - totAmt));
+    const prc = qty ? NUM(splyAmt / qty) : 0;
 
     buckets[`taxblAmt${bk}`] = NUM(buckets[`taxblAmt${bk}`] + vatTaxblAmt);
     buckets[`taxAmt${bk}`] = NUM(buckets[`taxAmt${bk}`] + vatAmt);
@@ -104,11 +107,11 @@ function buildSaveSalesPayload(invoiceData, vsdcCtx) {
       pkgUnitCd: item.packageUnit || item.pkgUnitCd || 'EA',
       pkg: NUM(item.packageQuantity ?? item.pkg ?? 0, 2),
       qtyUnitCd: item.quantityUnit || item.qtyUnitCd || 'EA',
-      qty: NUM(item.quantity ?? item.qty ?? 0, 2),
+      qty: NUM(qty, 2),
       prc,
-      splyAmt: NUM(item.supplyAmount ?? item.splyAmt ?? prc * (item.quantity || 1)),
-      dcRt: NUM(item.discountRate ?? item.dcRt ?? 0, 2),
-      dcAmt: NUM(item.discountAmount ?? item.dcAmt ?? 0),
+      splyAmt,
+      dcRt: NUM(splyAmt > 0 ? (dcAmt / splyAmt) * 100 : 0, 2),
+      dcAmt,
       isrccCd: item.insuranceCode || '',
       isrccNm: item.insuranceName || '',
       isrcRt: NUM(item.insuranceRate ?? 0, 2),

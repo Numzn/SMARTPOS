@@ -71,7 +71,7 @@ describe('POST/PUT /api/products — taxType/zraPackageUnit/zraQuantityUnit vali
   }
 
   it('accepts product creation with a valid, currently-synced tax type', async () => {
-    await seedCurrent('04', 'PZC-TAX-1');
+    await seedCurrent('04', 'D');
     const category = await createTestCategory();
     const user = await createTestUser({ role: 'MANAGER' });
     mockVsdcSuccess();
@@ -85,11 +85,11 @@ describe('POST/PUT /api/products — taxType/zraPackageUnit/zraQuantityUnit vali
         price: 10,
         categoryId: category.id,
         zraClassificationCode: BASE_CLASS_CODE,
-        taxType: 'PZC-TAX-1',
+        taxType: 'D',
       });
 
     expect(res.status).toBe(201);
-    expect(res.body.product.taxType).toBe('PZC-TAX-1');
+    expect(res.body.product.taxType).toBe('D');
   });
 
   it('accepts product creation with a valid, currently-synced package unit', async () => {
@@ -246,7 +246,7 @@ describe('POST/PUT /api/products — taxType/zraPackageUnit/zraQuantityUnit vali
       });
 
     expect(res.status).toBe(201);
-    expect(res.body.product.taxType).toBeNull();
+    expect(res.body.product.taxType).toBe('A'); // nothing chosen: standard rated
     expect(res.body.product.zraPackageUnit).toBeNull();
     expect(res.body.product.zraQuantityUnit).toBeNull();
   });
@@ -276,7 +276,7 @@ describe('POST/PUT /api/products — taxType/zraPackageUnit/zraQuantityUnit vali
   });
 
   it('editing an existing product to set a valid tax type persists it', async () => {
-    await seedCurrent('04', 'PZC-EDIT-TAX');
+    await seedCurrent('04', 'C3');
     const category = await createTestCategory();
     const product = await createTestProduct({
       categoryId: category.id,
@@ -295,23 +295,23 @@ describe('POST/PUT /api/products — taxType/zraPackageUnit/zraQuantityUnit vali
         price: product.price,
         categoryId: category.id,
         zraClassificationCode: BASE_CLASS_CODE,
-        taxType: 'PZC-EDIT-TAX',
+        taxType: 'C3',
       });
 
     // Unlike the create route (res.body.product.*), the update route spreads
     // the product's fields at the top level of the response.
     expect(res.status).toBe(200);
-    expect(res.body.taxType).toBe('PZC-EDIT-TAX');
+    expect(res.body.taxType).toBe('C3');
   });
 
   it('editing an existing product with an invalid tax type is rejected without changing the stored product', async () => {
-    await seedCurrent('04', 'PZC-EXISTING-GOOD');
+    await seedCurrent('04', 'C1');
     const category = await createTestCategory();
     const product = await createTestProduct({
       categoryId: category.id,
       sku: 'TEST-SKU-PZC-11',
       zraClassificationCode: BASE_CLASS_CODE,
-      taxType: 'PZC-EXISTING-GOOD',
+      taxType: 'C1',
     });
     const user = await createTestUser({ role: 'MANAGER' });
 
@@ -329,6 +329,6 @@ describe('POST/PUT /api/products — taxType/zraPackageUnit/zraQuantityUnit vali
 
     expect(res.status).toBe(400);
     const unchanged = await prisma.product.findUnique({ where: { id: product.id } });
-    expect(unchanged.taxType).toBe('PZC-EXISTING-GOOD');
+    expect(unchanged.taxType).toBe('C1');
   });
 });

@@ -12,7 +12,6 @@ import {
   validateProductForm,
   filterProducts,
   getInitialProductData,
-  vatCategories,
   getInventoryInfo,
   getStockStatus,
   navigateToInventory,
@@ -414,7 +413,6 @@ const ProductsPage = () => {
               loading={loading}
               onSubmit={handleCreateProduct}
               categories={categories}
-              vatCategories={vatCategories}
               getInventoryInfo={getInventoryInfoForProduct}
             />
 
@@ -429,7 +427,6 @@ const ProductsPage = () => {
               loading={loading}
               onSubmit={handleUpdateProduct}
               categories={categories}
-              vatCategories={vatCategories}
               selectedProduct={selectedProduct}
               getInventoryInfo={getInventoryInfoForProduct}
             />

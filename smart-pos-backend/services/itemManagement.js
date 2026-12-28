@@ -40,10 +40,13 @@ class ItemManagementService {
         (productData.zraPackageUnit && productData.zraQuantityUnit) ? null : zraCodesService.getDefaultUnitCode(),
       ])
 
+      // The current business's own tax number and branch, never the server's.
+      await vsdcService.prime()
+
       // Build VSDC compliant item payload
       const vsdcPayload = {
-        tpin: process.env.BUSINESS_TPIN,
-        bhfId: process.env.BRANCH_ID || '000',
+        tpin: vsdcService.tpin,
+        bhfId: vsdcService.bhfId || '000',
         itemCd: productData.sku || productData.id,
         itemClsCd: getProductClassification(productData) || productData.zraItemClassification,
         itemTyCd: '2', // 1=Raw Material, 2=Finished Product, 3=Service
@@ -146,12 +149,13 @@ class ItemManagementService {
    */
   async getItemClassificationCodes() {
     try {
+      await vsdcService.prime()
       const response = await vsdcService.makeAuthenticatedRequest(
         'POST',
         vsdcService.endpoints.codesGet,
         {
-          tpin: process.env.BUSINESS_TPIN,
-          bhfId: process.env.BRANCH_ID || '000',
+          tpin: vsdcService.tpin,
+          bhfId: vsdcService.bhfId || '000',
           cdCls: '04' // Item classification codes
         }
       )

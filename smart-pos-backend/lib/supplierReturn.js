@@ -43,7 +43,8 @@ async function createSupplierReturn({ supplierId, branchId = defaultBranchCode()
   }
   validateItems(items);
 
-  return prisma.$transaction(async (tx) => {
+  const movementIds = [];
+  const supplierReturn = await prisma.$transaction(async (tx) => {
     const supplier = await tx.supplier.findUnique({ where: { id: supplierId } });
     if (!supplier || !supplier.isActive) {
       const err = new Error('Supplier not found or inactive');
@@ -93,7 +94,7 @@ async function createSupplierReturn({ supplierId, branchId = defaultBranchCode()
       itemRows.push({ productId: item.productId, quantity: qty, unitCost, total: qty * unitCost });
       subtotal += qty * unitCost;
 
-      await tx.stockMovement.create({
+      const movement = await tx.stockMovement.create({
         data: {
           productId: item.productId,
           branchId,
@@ -107,6 +108,7 @@ async function createSupplierReturn({ supplierId, branchId = defaultBranchCode()
           userId,
         },
       });
+      movementIds.push(movement.id);
     }
 
     const returnNumber = await nextSequentialNumber(tx, {
@@ -129,6 +131,10 @@ async function createSupplierReturn({ supplierId, branchId = defaultBranchCode()
       include: { items: { include: { product: { select: { id: true, name: true, sku: true } } } }, supplier: true },
     });
   });
+
+  // Goods going back to a supplier are stock leaving, so ZRA is told.
+  require('../services/stockSyncService').syncAfterMovements(movementIds, branchId);
+  return supplierReturn;
 }
 
 module.exports = { createSupplierReturn };

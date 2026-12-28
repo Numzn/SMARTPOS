@@ -35,7 +35,7 @@ function saleFixture(saleItemOverrides = {}) {
           // the built invoice must NOT pick these up for an already-sold line.
           zraItemClassification: '99999999',
           zraClassificationCode: '99999999',
-          taxType: 'C',
+          taxType: 'D',
         },
       },
     ],
@@ -58,6 +58,6 @@ describe('REGRESSION: SaleItem classification/tax-type snapshot is not overridde
       saleFixture({ itemClsCd: null, taxType: null })
     );
     expect(invoice.items[0].itemClassification).toBe('99999999');
-    expect(invoice.items[0].taxType).toBe('C');
+    expect(invoice.items[0].taxType).toBe('D');
   });
 });

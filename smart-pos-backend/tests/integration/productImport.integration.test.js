@@ -336,21 +336,22 @@ describe('product CSV import', () => {
 
   it('plans a valid classification/tax/unit code combination cleanly', async () => {
     const cat = await withCategory();
-    await seedCurrentCode('04', 'PIMP-TAX-1');
+    await seedCurrentCode('04', 'D');
     await seedCurrentCode('17', 'PIMP-PKG-1');
     await seedCurrentCode('10', 'PIMP-QTY-1');
 
     const plan = await planProductImport(
       csv(
         'name,price,category,sku,zraClassificationCode,taxType,zraPackageUnit,zraQuantityUnit',
-        `TEST-Coded,10,${cat.name},TEST-SKU-IMP-CODE-1,${IMPORT_CLASS_CODE},PIMP-TAX-1,PIMP-PKG-1,PIMP-QTY-1`
+        `TEST-Coded,10,${cat.name},TEST-SKU-IMP-CODE-1,${IMPORT_CLASS_CODE},D,PIMP-PKG-1,PIMP-QTY-1`
       )
     );
 
     expect(plan.summary.error).toBe(0);
     expect(plan.rows[0].data.zraClassificationCode).toBe(IMPORT_CLASS_CODE);
     expect(plan.rows[0].data.zraItemClassification).toBe(IMPORT_CLASS_CODE);
-    expect(plan.rows[0].data.taxType).toBe('PIMP-TAX-1');
+    expect(plan.rows[0].data.taxType).toBe('D');
+    expect(plan.rows[0].data.taxRate).toBe(0);
   });
 
   it.each([

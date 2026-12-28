@@ -12,6 +12,7 @@
  */
 
 const prisma = require('./prisma');
+const { normaliseTaxFields } = require('./tax');
 const { parseCsv, toRecords: toRecordsShared, csvCell, toCsv } = require('./csv');
 const { getProductClassification } = require('./productRegistrationState');
 
@@ -211,7 +212,7 @@ async function planProductImport(csvText, { createMissingCategories = false } = 
 
   const [categories, existingProducts, zraCodeValidity] = await Promise.all([
     prisma.category.findMany({ select: { id: true, name: true } }),
-    prisma.product.findMany({ select: { id: true, sku: true, barcode: true, name: true } }),
+    prisma.product.findMany({ select: { id: true, sku: true, barcode: true, name: true, taxType: true, vatCategoryCode: true } }),
     loadZraCodeValidity(records),
   ]);
 
@@ -325,6 +326,21 @@ async function planProductImport(csvText, { createMissingCategories = false } = 
       errors.push(`'${zraQuantityUnit}' is not a valid, ZRA-synced quantity unit`);
     }
 
+    // The three tax columns are kept in agreement. A row that says nothing about tax leaves an
+    // existing product alone; a new one is standard rated.
+    const statedCategory = optional(record.vatcategorycode) ?? tax.vatCategoryCode;
+    const saysTax = Boolean(taxType || statedCategory) || tax.rate !== undefined;
+    let taxFields = {};
+    const badCode = taxType && !zraCodeValidity.isUsableTaxType(taxType);
+    if (!tax.error && !badCode && (saysTax || !existing)) {
+      const agreed = normaliseTaxFields(
+        { taxType, vatCategoryCode: statedCategory?.toUpperCase(), taxRate: tax.rate },
+        existing || null
+      );
+      if (agreed.error) errors.push(agreed.error);
+      else taxFields = agreed;
+    }
+
     rows.push({
       line: record.__line,
       action: errors.length ? 'error' : existing ? 'update' : 'create',
@@ -340,10 +356,6 @@ async function planProductImport(csvText, { createMissingCategories = false } = 
         unit: optional(record.unit),
         price,
         cost: cost ?? undefined,
-        taxRate: tax.rate,
-        // An explicit vatCategoryCode column wins; otherwise a named taxRate
-        // (STANDARD, EXEMPT…) implies it.
-        vatCategoryCode: optional(record.vatcategorycode) ?? tax.vatCategoryCode,
         isActive: bool(record.isactive),
         categoryId: category?.id || null,
         // Written to both fields together — registration reads
@@ -352,7 +364,7 @@ async function planProductImport(csvText, { createMissingCategories = false } = 
         // zraItemClassification unset here would silently defeat the column.
         zraClassificationCode,
         zraItemClassification: zraClassificationCode,
-        taxType,
+        ...taxFields,
         zraPackageUnit,
         zraQuantityUnit,
       },

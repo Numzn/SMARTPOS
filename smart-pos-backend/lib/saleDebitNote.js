@@ -8,6 +8,7 @@
 const prisma = require('./prisma');
 const zraInvoiceService = require('../services/zraInvoice');
 const vsdcService = require('../services/vsdcService');
+const { round4, taxTypeFor, taxRateFor } = require('./tax');
 
 const debitNoteInclude = {
   user: { select: { id: true, name: true, email: true } },
@@ -61,6 +62,12 @@ async function createPendingDebitNote(originalSaleId, body) {
   let subtotal = 0;
   let taxTotal = 0;
 
+  // A line that names a product the sale did not include still needs that product's tax type.
+  const extraIds = bodyItems
+    .filter((l) => !l.saleItemId && l.productId && !originalSale.saleItems.some((s) => s.productId === l.productId))
+    .map((l) => l.productId);
+  const extras = extraIds.length ? await prisma.product.findMany({ where: { id: { in: extraIds } } }) : [];
+
   const itemRows = bodyItems.map((line) => {
     const saleItem = line.saleItemId
       ? originalSale.saleItems.find((s) => s.id === line.saleItemId)
@@ -88,11 +95,12 @@ async function createPendingDebitNote(originalSaleId, body) {
 
     const unitPrice = Number(line.price ?? saleItem?.price ?? 0);
     const itemTotal = quantity * unitPrice;
-    const taxRate = (saleItem?.product?.taxRate ?? line.taxRate ?? 16) / 100;
+    const soldLine = saleItem || originalSale.saleItems.find((s) => s.productId === productId);
+    const taxType = soldLine?.taxType || taxTypeFor(soldLine?.product || extras.find((p) => p.id === productId));
     const splyAmt = itemTotal;
     const taxblAmt = splyAmt;
-    const taxAmt = taxblAmt * taxRate;
-    const totAmt = splyAmt + taxAmt;
+    const taxAmt = round4((taxblAmt * taxRateFor(taxType)) / 100);
+    const totAmt = round4(splyAmt + taxAmt);
 
     subtotal += itemTotal;
     taxTotal += taxAmt;
@@ -114,7 +122,7 @@ async function createPendingDebitNote(originalSaleId, body) {
       // as lib/saleRefund.js — a debit note must match what was originally
       // sold, not what the product looks like today.
       itemClsCd: saleItem?.itemClsCd ?? null,
-      taxType: saleItem?.taxType ?? null,
+      taxType,
     };
   });
 

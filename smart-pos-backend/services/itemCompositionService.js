@@ -55,9 +55,10 @@ class ItemCompositionService {
       update: { quantity: numericQuantity, zraRegistrationStatus: 'PENDING', zraRegistrationError: null },
     })
 
+    await vsdcService.prime()
     const vsdcPayload = {
-      tpin: process.env.BUSINESS_TPIN,
-      bhfId: process.env.BRANCH_ID || '000',
+      tpin: vsdcService.tpin,
+      bhfId: vsdcService.bhfId || '000',
       itemCd: parent.sku,
       cpstItemCd: component.sku,
       cpstQty: numericQuantity,

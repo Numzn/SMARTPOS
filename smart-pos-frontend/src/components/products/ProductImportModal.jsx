@@ -179,7 +179,8 @@ const ProductImportModal = ({ show, onClose, onImported }) => {
               <code>zraQuantityUnit</code>.{' '}
               <code>taxRate</code> is a percentage (<code>16</code> = 16% VAT) and also accepts a
               VAT category name — <code>STANDARD</code>, <code>ZERO_RATED</code> or{' '}
-              <code>EXEMPT</code>.
+              <code>EXEMPT</code>. A <code>taxType</code> (A, B, C1, C3 or D) decides the rate; a plain{' '}
+              <code>0</code> needs one, because it does not say zero-rated or exempt.
               Rows are matched on <code>sku</code> — a match updates, anything else is created.
               Columns you leave out are left untouched. Export the catalogue first for a
               ready-made template.

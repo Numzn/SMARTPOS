@@ -33,6 +33,7 @@ const MOCK_CODES = [
   { cdCls: '04', cd: 'A', cdNm: 'Standard Rated' },
   { cdCls: '04', cd: 'B', cdNm: 'MTV' },
   { cdCls: '04', cd: 'C1', cdNm: 'Exports' },
+  { cdCls: '04', cd: 'C3', cdNm: 'Zero-rated by nature' },
   { cdCls: '04', cd: 'D', cdNm: 'Exempt' },
   // Units of measure (quantity unit) — class '10'
   { cdCls: '10', cd: 'EA', cdNm: 'Each' },

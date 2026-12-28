@@ -74,12 +74,6 @@ export const getInitialProductData = () => ({
   initialQuantity: ''
 });
 
-// VAT Categories for ZRA compliance
-export const vatCategories = [
-  { value: 'STANDARD', label: 'Standard Rate (16%)' },
-  { value: 'EXEMPT', label: 'VAT Exempt' },
-  { value: 'ZERO_RATED', label: 'Zero Rated' }
-];
 
 // Inventory utilities
 export const getInventoryInfo = (inventory, productId) => {

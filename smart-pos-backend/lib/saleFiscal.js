@@ -17,6 +17,7 @@ const { staffMember } = require('./staff');
 const { getDiscountPolicy, canApplyDiscount, canRequestDiscount } = require('./discountPolicy');
 const zraInvoiceService = require('../services/zraInvoice');
 const vsdcService = require('../services/vsdcService');
+const { taxTypeFor, priceLines } = require('./tax');
 const zraDevice = require('./zraDevice');
 const { currentTenantId } = require('./tenantContext');
 
@@ -319,13 +320,28 @@ async function createPendingSale(body) {
       approvedByUserId = approver.id;
     }
 
+    // VAT comes from each product's tax type, never from the tax figure the till sent.
+    const priced = priceLines(
+      lineResolutions.map((r) => ({
+        quantity: r.quantity,
+        unitPrice: r.unitPrice,
+        lineDiscount: r.lineDiscount,
+        taxType: taxTypeFor(r.product),
+      })),
+      orderLevelDiscount
+    );
+    const changeAmount =
+      parsed.amountPaid != null
+        ? Math.max(0, Math.round((parsed.amountPaid - priced.total) * 100) / 100)
+        : parsed.changeAmount;
+
     const newSale = await tx.sale.create({
       data: {
         userId: parsed.userId,
-        total: subtotal + parseFloat(parsed.taxAmount) - combinedDiscount,
-        subtotal,
-        tax: parseFloat(parsed.taxAmount),
-        discount: combinedDiscount,
+        total: priced.total,
+        subtotal: priced.subtotal,
+        tax: priced.tax,
+        discount: priced.discount,
         discountApprovedByUserId: approvedByUserId,
         paymentMethod: parsed.paymentMethod,
         status: 'PENDING',
@@ -337,22 +353,13 @@ async function createPendingSale(body) {
         customerTpin: resolvedCustomerTpin,
         customerId: parsed.customerId,
         amountPaid: parsed.amountPaid,
-        changeAmount: parsed.changeAmount,
+        changeAmount,
       },
     });
 
-    for (const { item, product, quantity, unitPrice, itemTotal, lineDiscount } of lineResolutions) {
-      const taxRate = (product.taxRate ?? 16) / 100;
-      const splyAmt = itemTotal;
-      // Item-level (ZRA dcAmt) discount reduces the taxable base before tax
-      // is added — when lineDiscount is 0 (the common case today, since the
-      // shipped UI only ever sends an order-level discount) this reduces to
-      // exactly the prior splyAmt/taxblAmt/taxAmt/totAmt formulas, so
-      // ordinary non-discounted sales are byte-for-byte unchanged.
-      const discountedBase = splyAmt - lineDiscount;
-      const taxblAmt = discountedBase;
-      const taxAmt = taxblAmt * taxRate;
-      const totAmt = discountedBase + taxAmt;
+    for (const [index, { item, product, quantity, unitPrice, itemTotal }] of lineResolutions.entries()) {
+      // discount is the line's own plus its share of any discount on the whole sale.
+      const { splyAmt, discount, taxblAmt, taxAmt, totAmt } = priced.lines[index];
 
       await tx.saleItem.create({
         data: {
@@ -361,7 +368,7 @@ async function createPendingSale(body) {
           quantity,
           price: unitPrice,
           total: itemTotal,
-          discount: lineDiscount,
+          discount,
           pkg: 1,
           qty: quantity,
           prc: unitPrice,
@@ -370,7 +377,7 @@ async function createPendingSale(body) {
           taxAmt,
           totAmt,
           itemClsCd: product.zraItemClassification || product.zraClassificationCode || null,
-          taxType: product.taxType || null,
+          taxType: taxTypeFor(product),
         },
       });
     }

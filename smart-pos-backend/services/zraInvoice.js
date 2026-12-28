@@ -3,6 +3,8 @@ const auditService = require('./auditService')
 const prisma = require('../lib/prisma')
 const vsdcGateway = require('../lib/vsdc-gateway')
 const { getProductClassification } = require('../lib/productRegistration')
+const { taxTypeFor } = require('../lib/tax')
+const { zraDate, zraDateTime } = require('../lib/zraTime')
 const { allocateFiscalInvcNo, resolveOriginalInvcNo } = require('../lib/fiscalInvoiceNumber')
 
 /**
@@ -33,11 +35,11 @@ class ZRAInvoiceService {
 
     // Payment Types as per VSDC specification
     this.paymentTypes = {
-      CASH: '01',               // Cash payment
-      CARD: '02',               // Card payment
-      BANK_TRANSFER: '03',      // Bank transfer
-      MOBILE_MONEY: '04',       // Mobile money
-      CREDIT: '05'              // Credit payment
+      CASH: '01',               // Cash
+      CREDIT: '02',             // Credit
+      CARD: '05',               // Debit & credit card
+      MOBILE_MONEY: '06',       // Mobile money
+      BANK_TRANSFER: '08'       // Bank transfer
     }
 
     // Sales Status as per VSDC specification
@@ -296,7 +298,7 @@ class ZRAInvoiceService {
         supplyAmount: line.splyAmt,
         discountRate,
         discountAmount,
-        taxType: line.taxType || product.taxType || 'A',
+        taxType: line.taxType || taxTypeFor(product),
         taxableAmount: line.taxblAmt,
         taxAmount: line.taxAmt,
         totalAmount: line.totAmt,
@@ -349,7 +351,7 @@ class ZRAInvoiceService {
    * Build VSDC credit note payload from a Refund (rcptTyCd=R, orgInvcNo set).
    */
   buildCreditNoteFromRefund(refund, originalSale, options = {}) {
-    const customerName = 'Walk-in Customer';
+    const customerName = originalSale?.customerName || 'Walk-in Customer';
 
     const items = refund.refundItems.map((line) => {
       const product = line.product;
@@ -371,8 +373,9 @@ class ZRAInvoiceService {
         unitPrice: line.prc,
         supplyAmount: line.splyAmt,
         discountRate: 0,
-        discountAmount: 0,
-        taxType: line.taxType || product.taxType || 'A',
+        // What the sale took off this line comes off the credit note too, at the original unit price.
+        discountAmount: Math.max(0, Number(((line.splyAmt || 0) - (line.taxblAmt || 0)).toFixed(4))),
+        taxType: line.taxType || taxTypeFor(product),
         taxableAmount: line.taxblAmt,
         taxAmount: line.taxAmt,
         totalAmount: line.totAmt,
@@ -388,7 +391,7 @@ class ZRAInvoiceService {
     return {
       invoiceNumber: invcNo,
       originalInvoiceNumber: orgInvcNo,
-      customerTpin: null,
+      customerTpin: originalSale?.customerTpin || null,
       customerName,
       customerBranchId: '00',
       salesType: this.salesTypes.NORMAL,
@@ -817,6 +820,7 @@ class ZRAInvoiceService {
       'DEBIT_CARD': this.paymentTypes.CARD,
       'BANK_TRANSFER': this.paymentTypes.BANK_TRANSFER,
       'MOBILE_MONEY': this.paymentTypes.MOBILE_MONEY,
+      'DIGITAL_WALLET': this.paymentTypes.MOBILE_MONEY,
       'CREDIT': this.paymentTypes.CREDIT
     }
 
@@ -827,16 +831,14 @@ class ZRAInvoiceService {
    * Format date for VSDC (YYYYMMDD)
    */
   formatDate(date) {
-    const d = new Date(date)
-    return d.toISOString().split('T')[0].replace(/-/g, '')
+    return zraDate(date)
   }
 
   /**
    * Format datetime for VSDC (YYYYMMDDHHMISS)
    */
   formatDateTime(date) {
-    const d = new Date(date)
-    return d.toISOString().replace(/[-:T]/g, '').split('.')[0]
+    return zraDateTime(date)
   }
 
   /**
@@ -886,7 +888,7 @@ class ZRAInvoiceService {
    * the debit-specific dbtRsnCd/invcAdjustReason fields (payloadBuilders/saveSales.js).
    */
   buildDebitNoteFromDebitNote(debitNote, originalSale, options = {}) {
-    const customerName = 'Walk-in Customer';
+    const customerName = originalSale?.customerName || 'Walk-in Customer';
 
     const items = debitNote.items.map((line) => {
       const product = line.product;
@@ -909,7 +911,7 @@ class ZRAInvoiceService {
         supplyAmount: line.splyAmt,
         discountRate: 0,
         discountAmount: 0,
-        taxType: line.taxType || product.taxType || 'A',
+        taxType: line.taxType || taxTypeFor(product),
         taxableAmount: line.taxblAmt,
         taxAmount: line.taxAmt,
         totalAmount: line.totAmt,
@@ -925,7 +927,7 @@ class ZRAInvoiceService {
     return {
       invoiceNumber: invcNo,
       originalInvoiceNumber: orgInvcNo,
-      customerTpin: null,
+      customerTpin: originalSale?.customerTpin || null,
       customerName,
       customerBranchId: '00',
       salesType: this.salesTypes.NORMAL,

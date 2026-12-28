@@ -4,6 +4,7 @@
  */
 
 const prisma = require('./prisma');
+const { round4, taxTypeFor, taxRateFor } = require('./tax');
 const { restoreStockForRefund, defaultBranchCode } = require('./inventoryStock');
 const zraInvoiceService = require('../services/zraInvoice');
 const vsdcService = require('../services/vsdcService');
@@ -101,8 +102,9 @@ function resolveRefundLines(originalSale, bodyItems, refundedQtyMap) {
  * Prorate sale-level discount for partial refunds (not full original discount).
  */
 function prorateSaleDiscount(originalSale, refundSubtotal) {
-  const saleDiscount = Number(originalSale.discount) || 0;
-  if (saleDiscount <= 0) return 0;
+  const lineDiscounts = originalSale.saleItems.reduce((sum, line) => sum + (Number(line.discount) || 0), 0);
+  const saleDiscount = (Number(originalSale.discount) || 0) - lineDiscounts;
+  if (saleDiscount <= 0.005) return 0;
 
   const originalSubtotal =
     Number(originalSale.subtotal) ||
@@ -152,18 +154,24 @@ async function createPendingRefund(originalSaleId, body) {
 
   let subtotal = 0;
   let taxTotal = 0;
+  let lineDiscountTotal = 0;
 
   const refundItemRows = lines.map(({ saleItem, quantity }) => {
     const unitPrice = saleItem.price;
     const itemTotal = quantity * unitPrice;
-    const taxRate = (saleItem.product?.taxRate ?? 16) / 100;
+    // Give back the same share of what the customer actually paid for the line, discount included.
+    const soldQty = saleItem.quantity || quantity;
+    const ratio = quantity / soldQty;
+    const taxType = saleItem.taxType || taxTypeFor(saleItem.product);
+    const lineDiscount = round4((saleItem.discount || 0) * ratio);
+    const taxblAmt = saleItem.taxblAmt != null ? round4(saleItem.taxblAmt * ratio) : round4(itemTotal - lineDiscount);
+    const taxAmt = saleItem.taxAmt != null ? round4(saleItem.taxAmt * ratio) : round4((taxblAmt * taxRateFor(taxType)) / 100);
     const splyAmt = itemTotal;
-    const taxblAmt = splyAmt;
-    const taxAmt = taxblAmt * taxRate;
-    const totAmt = splyAmt + taxAmt;
+    const totAmt = round4(taxblAmt + taxAmt);
 
     subtotal += itemTotal;
     taxTotal += taxAmt;
+    lineDiscountTotal += lineDiscount;
 
     return {
       saleItemId: saleItem.id,
@@ -182,12 +190,14 @@ async function createPendingRefund(originalSaleId, body) {
       // re-reading the current Product — a refund must match what was
       // actually sold, not what the product looks like today.
       itemClsCd: saleItem.itemClsCd ?? null,
-      taxType: saleItem.taxType ?? null,
+      taxType,
     };
   });
 
-  const proratedDiscount = prorateSaleDiscount(originalSale, subtotal);
-  const total = subtotal + taxTotal - proratedDiscount;
+  // Sales recorded before discounts were shared across lines still carry one on the sale itself.
+  const unshared = prorateSaleDiscount(originalSale, subtotal);
+  const proratedDiscount = round4(lineDiscountTotal + unshared);
+  const total = round4(subtotal + taxTotal - proratedDiscount);
 
   const openShift = await prisma.shift.findFirst({
     where: { userId, branchId, status: 'OPEN' },

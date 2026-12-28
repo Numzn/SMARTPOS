@@ -4,20 +4,30 @@ function toDate(value: string | Date): Date {
   return value instanceof Date ? value : new Date(value);
 }
 
+// Receipts show Zambian time, whatever clock the server printing them is set to.
+const lusaka = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Africa/Lusaka',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+
+function lusakaParts(value: string | Date): Record<string, string> {
+  return Object.fromEntries(lusaka.formatToParts(toDate(value)).map((p) => [p.type, p.value]));
+}
+
 export function formatReceiptDate(value: string | Date): string {
-  const d = toDate(value);
-  const day = String(d.getDate()).padStart(2, '0');
-  const month = MONTHS[d.getMonth()];
-  const year = d.getFullYear();
-  return `${day}-${month}-${year}`;
+  const p = lusakaParts(value);
+  return `${p.day}-${MONTHS[Number(p.month) - 1]}-${p.year}`;
 }
 
 export function formatReceiptTime(value: string | Date): string {
-  const d = toDate(value);
-  const h = String(d.getHours()).padStart(2, '0');
-  const m = String(d.getMinutes()).padStart(2, '0');
-  const s = String(d.getSeconds()).padStart(2, '0');
-  return `${h}:${m}:${s}`;
+  const p = lusakaParts(value);
+  return `${p.hour}:${p.minute}:${p.second}`;
 }
 
 export function formatInvoiceNo(fiscalInvcNo: number | null | undefined): string | null {

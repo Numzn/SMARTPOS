@@ -175,7 +175,7 @@ const CartSection = ({
             )}
 
             <div className="flex justify-between text-sm">
-              <span className="text-gray-600">VAT (16%)</span>
+              <span className="text-gray-600">VAT</span>
               <span className="font-medium text-gray-900">{formatZmw(totals.vat)}</span>
             </div>
 

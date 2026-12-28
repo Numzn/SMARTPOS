@@ -2,8 +2,9 @@ import Modal from './ui/Modal';
 import React from 'react';
 import ClassificationPicker from './products/ClassificationPicker';
 import ZraCodeSelect from './products/ZraCodeSelect';
-import { fetchTaxTypes, fetchPackageUnits, fetchQuantityUnits } from '../api/zraCodesApi';
+import { fetchPackageUnits, fetchQuantityUnits } from '../api/zraCodesApi';
 import { getRegistrationStatusBadge } from '../utils/productUtils';
+import { TAX_TYPE_OPTIONS, taxTypeFor } from '../utils/tax';
 
 const ProductModal = ({ 
   showModal, 
@@ -15,7 +16,6 @@ const ProductModal = ({
   loading, 
   onSubmit, 
   categories, 
-  vatCategories,
   selectedProduct,
   getInventoryInfo 
 }) => {
@@ -161,17 +161,6 @@ const ProductModal = ({
             )}
           </div>
           
-          <div>
-            <label className="block text-sm font-medium mb-1" htmlFor="productmodal-f6">Tax Rate (%)</label>
-            <input id="productmodal-f6"
-              type="number"
-              step="0.01"
-              value={productData.taxRate}
-              onChange={(e) => setProductData({ ...productData, taxRate: e.target.value })}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-            />
-          </div>
-          
           <div className="md:col-span-2">
             <label className="block text-sm font-medium mb-1" htmlFor="productmodal-f7">Description</label>
             <textarea id="productmodal-f7"
@@ -189,16 +178,20 @@ const ProductModal = ({
           </div>
           
           <div>
-            <label className="block text-sm font-medium mb-1" htmlFor="productmodal-f8">VAT Category</label>
+            <label className="block text-sm font-medium mb-1" htmlFor="productmodal-f8">ZRA Tax Type</label>
             <select id="productmodal-f8"
-              value={productData.vatCategoryCode}
-              onChange={(e) => setProductData({ ...productData, vatCategoryCode: e.target.value })}
+              value={taxTypeFor(productData)}
+              onChange={(e) => setProductData({ ...productData, taxType: e.target.value })}
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
             >
-              {vatCategories.map(category => (
-                <option key={category.value} value={category.value}>{category.label}</option>
+              {!TAX_TYPE_OPTIONS.some((o) => o.value === taxTypeFor(productData)) && (
+                <option value={taxTypeFor(productData)}>{taxTypeFor(productData)}</option>
+              )}
+              {TAX_TYPE_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
               ))}
             </select>
+            {errors.taxType && <p className="text-red-500 text-xs mt-1">{errors.taxType}</p>}
           </div>
           
           <div>
@@ -223,19 +216,6 @@ const ProductModal = ({
               onChange={(e) => setProductData({ ...productData, exciseTaxCode: e.target.value })}
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
             />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium mb-1" htmlFor="productmodal-f14">ZRA Tax Type</label>
-            <ZraCodeSelect
-              id="productmodal-f14"
-              label="Tax type"
-              value={productData.taxType || null}
-              onChange={(code) => setProductData({ ...productData, taxType: code || '' })}
-              fetcher={fetchTaxTypes}
-              error={errors.taxType}
-            />
-            {errors.taxType && <p className="text-red-500 text-xs mt-1">{errors.taxType}</p>}
           </div>
 
           <div>

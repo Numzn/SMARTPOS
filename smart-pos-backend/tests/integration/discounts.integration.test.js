@@ -218,19 +218,22 @@ describe('Discount fiscal math — item-level and order-level ZRA reconciliation
     expect(line.totAmt).toBeCloseTo(expectedBase * 1.16, 4);
   });
 
-  it('order-level discount is NOT distributed into SaleItem — each line totAmt stays full, only Sale.discount/total reflect it', async () => {
+  it('order-level discount is shared into the lines, so VAT is charged on what is paid', async () => {
     const manager = await createTestUser({ role: 'MANAGER' });
     const product = await createSellableProduct({ stock: 10 });
 
     const sale = await fullPriceCheckout(manager.id, product, 50);
 
     const line = sale.saleItems[0];
-    expect(line.discount).toBe(0); // order-level discount never touches the line
-    expect(line.totAmt).toBeCloseTo(product.price * 1.16, 4); // full, undiscounted line total
-    expect(sale.discount).toBeCloseTo(product.price * 0.5, 4); // the order-level figure lives on Sale
+    expect(line.discount).toBeCloseTo(product.price * 0.5, 4);
+    expect(line.taxAmt).toBeCloseTo(product.price * 0.5 * 0.16, 4);
+    expect(line.totAmt).toBeCloseTo(product.price * 0.5 * 1.16, 4);
+    expect(sale.discount).toBeCloseTo(product.price * 0.5, 4);
+    expect(sale.tax).toBeCloseTo(line.taxAmt, 4);
+    expect(sale.total).toBeCloseTo(line.totAmt, 4);
   });
 
-  it('order-level discount maps to cashDcRt/cashDcAmt via zraInvoiceService, header total reconciles against the item sum', async () => {
+  it('order-level discount reaches ZRA on the item, with no separate cash discount', async () => {
     const manager = await createTestUser({ role: 'MANAGER' });
     const product = await createSellableProduct({ stock: 10 });
     await prisma.product.update({ where: { id: product.id }, data: { zraClassificationCode: '50101500' } });
@@ -244,9 +247,10 @@ describe('Discount fiscal math — item-level and order-level ZRA reconciliation
     const invoiceData = zraInvoiceService.buildInvoiceDataFromSale(fullSale, { invcNo: 999 });
 
     const itemTotalSum = invoiceData.items.reduce((s, i) => s + i.totalAmount, 0);
-    expect(invoiceData.cashDiscountAmount).toBeGreaterThan(0);
-    expect(invoiceData.items[0].discountAmount).toBe(0); // not duplicated into the item
-    expect(itemTotalSum - invoiceData.cashDiscountAmount).toBeCloseTo(invoiceData.totalAmount, 4);
+    expect(invoiceData.cashDiscountAmount).toBe(0); // not counted twice
+    expect(invoiceData.items[0].discountAmount).toBeCloseTo(product.price * 0.5, 4);
+    expect(invoiceData.totalTaxAmount).toBeCloseTo(sale.tax, 4);
+    expect(itemTotalSum).toBeCloseTo(invoiceData.totalAmount, 4);
   });
 
   it('100% discount is a legitimate edge case: header total reconciles to 0, no fiscal-math error', async () => {

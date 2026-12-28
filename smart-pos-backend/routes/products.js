@@ -10,6 +10,8 @@ const {
   isRegistrationStrict,
   validateRegistrationFields,
 } = require('../lib/productRegistration');
+const { normaliseTaxFields } = require('../lib/tax');
+const stockSyncService = require('../services/stockSyncService');
 const zraCodesService = require('../services/zraCodesService');
 const itemCompositionService = require('../services/itemCompositionService');
 
@@ -425,6 +427,11 @@ router.post('/', authenticateToken, requirePermission('products:write'), async (
       });
     }
 
+    const tax = normaliseTaxFields({ taxType, vatCategoryCode, taxRate });
+    if (tax.error) {
+      return res.status(400).json({ error: tax.error, code: 'INVALID_TAX' });
+    }
+
     // Check if SKU is unique
     const existingSku = await prisma.product.findUnique({
       where: { sku }
@@ -448,10 +455,10 @@ router.post('/', authenticateToken, requirePermission('products:write'), async (
           sku: sku.trim().toUpperCase(),
           barcode: barcode?.trim() || null,
           categoryId,
-          taxRate: taxRate ? parseFloat(taxRate) : 0,
+          taxRate: tax.taxRate,
           isActive: isActive !== false, // Default to true
           // ZRA Compliance
-          vatCategoryCode: vatCategoryCode || 'STANDARD',
+          vatCategoryCode: tax.vatCategoryCode,
           zraClassificationCode: zraClassificationCode?.trim() || null,
           zraItemClassification: zraClassificationCode?.trim() || null,
           // No hardcoded 'EA' fallback here (unlike the generic `unit` field
@@ -463,7 +470,7 @@ router.post('/', authenticateToken, requirePermission('products:write'), async (
           // zra-self-checklist.md.
           zraPackageUnit: req.body.zraPackageUnit?.trim() || null,
           zraQuantityUnit: req.body.zraQuantityUnit?.trim() || null,
-          taxType: taxType || null,
+          taxType: tax.taxType,
           unit: req.body.unit || 'EA',
           exciseTaxCode: exciseTaxCode?.trim() || null,
           hasExpiry: hasExpiry || false,
@@ -528,6 +535,30 @@ router.post('/', authenticateToken, requirePermission('products:write'), async (
       return res.status(regErr.status || 502).json({
         error: regErr.message,
         registration: regErr.registration,
+      });
+    }
+
+    // Opening stock is stock coming in, so ZRA is told about it, once it knows the item.
+    const openingQty = initialQuantity ? parseInt(initialQuantity) : 0;
+    if (openingQty > 0) {
+      const unitCost = cost ? parseFloat(cost) : parseFloat(price);
+      const movement = await prisma.stockMovement.create({
+        data: {
+          productId: result.product.id,
+          branchId: defaultBranchCode(),
+          movementType: 'ADJUSTMENT_IN',
+          quantity: openingQty,
+          previousStock: 0,
+          newStock: openingQty,
+          unitCost,
+          totalCost: unitCost * openingQty,
+          referenceType: 'INITIAL_STOCK',
+          referenceId: result.product.id,
+          userId: req.user.userId,
+        },
+      });
+      stockSyncService.syncMovementById(movement.id).catch((err) => {
+        console.warn('Opening stock was not sent to ZRA:', err.message);
       });
     }
 
@@ -667,6 +698,11 @@ router.put('/:id', authenticateToken, requirePermission('products:write'), async
       });
     }
 
+    const tax = normaliseTaxFields({ taxType, vatCategoryCode, taxRate }, existingProduct);
+    if (tax.error) {
+      return res.status(400).json({ error: tax.error, code: 'INVALID_TAX' });
+    }
+
     const updatedProduct = await prisma.product.update({
       where: { id: req.params.id },
       data: {
@@ -677,10 +713,10 @@ router.put('/:id', authenticateToken, requirePermission('products:write'), async
         sku: sku.trim().toUpperCase(),
         barcode: barcode?.trim() || null,
         categoryId,
-        taxRate: taxRate ? parseFloat(taxRate) : 0,
+        taxRate: tax.taxRate,
         isActive: isActive !== false,
         // ZRA Compliance
-        vatCategoryCode: vatCategoryCode || 'STANDARD',
+        vatCategoryCode: tax.vatCategoryCode,
         zraClassificationCode: zraClassificationCode?.trim() || null,
         zraItemClassification: zraClassificationCode?.trim() || null,
         // No hardcoded 'EA' fallback — see the create route's comment above
@@ -688,7 +724,7 @@ router.put('/:id', authenticateToken, requirePermission('products:write'), async
         // (edit-mode preservation) and then null, never a guessed literal.
         zraPackageUnit: req.body.zraPackageUnit?.trim() || existingProduct.zraPackageUnit || null,
         zraQuantityUnit: req.body.zraQuantityUnit?.trim() || existingProduct.zraQuantityUnit || null,
-        taxType: taxType || existingProduct.taxType || null,
+        taxType: tax.taxType,
         exciseTaxCode: exciseTaxCode?.trim() || null,
         zraRegistrationStatus: 'PENDING',
         zraRegistrationError: null,

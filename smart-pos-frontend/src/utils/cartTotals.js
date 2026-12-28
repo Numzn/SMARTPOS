@@ -1,30 +1,40 @@
-export const VAT_RATE = 0.16;
+import { round4, taxTypeFor, taxRateFor } from './tax';
 
 /**
- * Cart totals — prices are VAT-exclusive (matches CartSection + backend saleFiscal).
+ * Cart totals. Prices are VAT-exclusive; each line is taxed by its product's ZRA tax type, after
+ * its share of any discount on the whole sale (matches backend lib/tax.js priceLines).
  */
 export function calculateCartTotals(
   cart = [],
   { discountType = 'percentage', discountValue = '' } = {}
 ) {
-  const subtotal = cart.reduce(
-    (sum, item) => sum + Number(item.price) * Number(item.quantity),
-    0
-  );
+  const gross = cart.map((item) => round4(Number(item.price) * Number(item.quantity)));
+  const subtotal = round4(gross.reduce((sum, value) => sum + value, 0));
 
   let discount = 0;
   const raw = parseFloat(discountValue);
   if (!Number.isNaN(raw) && raw > 0) {
     if (discountType === 'percentage') {
-      discount = (subtotal * Math.min(raw, 100)) / 100;
+      discount = round4((subtotal * Math.min(raw, 100)) / 100);
     } else {
       discount = Math.min(raw, subtotal);
     }
   }
 
-  const taxableAmount = Math.max(0, subtotal - discount);
-  const vat = taxableAmount * VAT_RATE;
-  const total = taxableAmount + vat;
+  // The last line takes the rounding remainder, so the shares add up to the discount exactly.
+  let shared = 0;
+  const lastPaid = gross.reduce((last, value, i) => (value > 0 ? i : last), -1);
+  const vat = round4(
+    cart.reduce((sum, item, i) => {
+      let share = 0;
+      if (discount > 0 && gross[i] > 0) {
+        share = i === lastPaid ? round4(discount - shared) : round4((discount * gross[i]) / subtotal);
+        shared = round4(shared + share);
+      }
+      return sum + round4((Math.max(0, gross[i] - share) * taxRateFor(taxTypeFor(item))) / 100);
+    }, 0)
+  );
+  const total = round4(Math.max(0, subtotal - discount) + vat);
   const itemCount = cart.reduce((sum, item) => sum + Number(item.quantity), 0);
 
   return { subtotal, discount, vat, total, itemCount, lineCount: cart.length };

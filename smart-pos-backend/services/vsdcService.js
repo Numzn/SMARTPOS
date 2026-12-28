@@ -5,6 +5,7 @@ const path = require('path')
 const prisma = require('../lib/prisma')
 const endpointAdapter = require('../lib/vsdc-gateway/endpointAdapter')
 const zraDevice = require('../lib/zraDevice')
+const { zraDateTime } = require('../lib/zraTime')
 const { currentTenantId } = require('../lib/tenantContext')
 
 /**
@@ -745,12 +746,7 @@ class VSDCService {
   }
 
   formatVsdcDateTime(date = new Date()) {
-    const d = date instanceof Date ? date : new Date(date)
-    const pad = (n) => String(n).padStart(2, '0')
-    return (
-      `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}` +
-      `${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`
-    )
+    return zraDateTime(date)
   }
 
   // yyyyMMdd (date only, no time) — the format saveStockItems' ocrnDt uses

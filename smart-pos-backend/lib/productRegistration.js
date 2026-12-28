@@ -3,17 +3,12 @@
  */
 
 const prisma = require('./prisma');
+const { taxTypeFor } = require('./tax');
 const {
   getProductClassification,
   markRegistrationFailed,
   markRegistrationSuccess,
 } = require('./productRegistrationState');
-
-const VAT_TO_TAX_TYPE = {
-  STANDARD: 'A',
-  ZERO_RATED: 'B',
-  EXEMPT: 'C',
-};
 
 function isRegistrationStrict() {
   return process.env.ZRA_REGISTRATION_STRICT !== 'false';
@@ -25,10 +20,7 @@ function isProductRegistered(product) {
 
 function productToVsdcPayload(product) {
   const classification = getProductClassification(product);
-  const taxType =
-    product.taxType ||
-    VAT_TO_TAX_TYPE[product.vatCategoryCode] ||
-    VAT_TO_TAX_TYPE.STANDARD;
+  const taxType = taxTypeFor(product);
 
   return {
     id: product.id,

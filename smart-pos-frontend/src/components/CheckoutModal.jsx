@@ -676,7 +676,7 @@ const CheckoutModal = ({
                   </div>
                 )}
                 <div className="flex justify-between">
-                  <span className="text-gray-500">VAT 16%</span>
+                  <span className="text-gray-500">VAT</span>
                   <span className="font-mono">{formatCurrency(totals.vat)}</span>
                 </div>
                 <div className="flex justify-between border-t border-surface-border pt-1 mt-1">

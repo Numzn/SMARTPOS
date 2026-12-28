@@ -1,10 +1,8 @@
+const { taxTypeFor } = require('../../tax');
+const { zraDate } = require('../../zraTime');
 const NUM = (n, d = 2) => Math.round(Number(n || 0) * 10 ** d) / 10 ** d;
 
-function padDate(d = new Date()) {
-  const x = d instanceof Date ? d : new Date(d);
-  const p = (n) => String(n).padStart(2, '0');
-  return `${x.getFullYear()}${p(x.getMonth() + 1)}${p(x.getDate())}`;
-}
+const padDate = zraDate;
 
 // GoodsReceivedNote/PurchaseOrder/Supplier track no payment-method concept
 // at all (confirmed: no PaymentMethod field on any of the three models,
@@ -45,7 +43,7 @@ function buildItemLine(grnItem, index) {
     tlCatCd: null,
     exciseCatCd: null,
     taxblAmt: 0.0,
-    vatCatCd: product.taxType || 'A',
+    vatCatCd: taxTypeFor(product),
     iplTaxblAmt: 0.0,
     tlTaxblAmt: 0.0,
     exciseTaxblAmt: 0.0,

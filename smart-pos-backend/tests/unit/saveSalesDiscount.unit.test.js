@@ -75,10 +75,11 @@ describe('buildSaveSalesPayload — discount fields', () => {
           itemCode: 'BREAD',
           itemClassification: '50101500',
           itemName: 'Bread',
-          unitPrice: 125,
-          supplyAmount: 125,
+          quantity: 1,
+          unitPrice: 107.7586,
+          supplyAmount: 107.7586,
           discountRate: 20,
-          discountAmount: 25,
+          discountAmount: 21.5517,
           taxableAmount: 86.2069,
           taxAmount: 13.7931,
           totalAmount: 100,
@@ -93,6 +94,7 @@ describe('buildSaveSalesPayload — discount fields', () => {
 
     expect(payload.itemList[0].dcRt).toBe(20);
     expect(payload.itemList[0].dcAmt).toBe(25);
+    expect(payload.itemList[0].prc).toBe(125);
     expect(payload.itemList[0].splyAmt).toBe(125);
     expect(payload.itemList[0].totAmt).toBe(100);
     expect(payload.cashDcAmt).toBe(0); // no order-level discount here
@@ -220,10 +222,11 @@ describe('buildSaveSalesPayload — discount fields (mock mode, VSDC_MODE unset)
           itemCode: 'BREAD',
           itemClassification: '50101500',
           itemName: 'Bread',
-          unitPrice: 125,
-          supplyAmount: 125,
+          quantity: 1,
+          unitPrice: 107.7586,
+          supplyAmount: 107.7586,
           discountRate: 20,
-          discountAmount: 25,
+          discountAmount: 21.5517,
           taxableAmount: 86.2069,
           taxAmount: 13.7931,
           totalAmount: 100,

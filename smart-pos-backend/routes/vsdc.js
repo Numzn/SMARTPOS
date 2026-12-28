@@ -5,6 +5,7 @@ const stockSyncService = require('../services/stockSyncService');
 const prisma = require('../lib/prisma');
 const { authenticateToken, requirePermission } = require('../middleware/auth');
 const { defaultBranchCode } = require('../lib/inventoryStock');
+const { getBusinessProfile } = require('../lib/ensureBusinessProfile');
 
 /**
  * GET /api/vsdc/status — device init status (no secrets exposed). This is
@@ -33,6 +34,11 @@ router.post('/initialize', authenticateToken, requirePermission('zra:admin'), as
     const result = await vsdcService.ensureDeviceInitialized();
     if (!result.success) {
       return res.status(503).json({ error: result.error || 'Initialization failed' });
+    }
+    // A business with a working ZRA device prints ZRA details on its receipts.
+    const profile = await getBusinessProfile();
+    if (!profile.zraEnabled) {
+      await prisma.businessProfile.update({ where: { id: profile.id }, data: { zraEnabled: true } });
     }
     const status = await vsdcService.getDeviceStatus();
     res.json({ message: result.message, ...status });

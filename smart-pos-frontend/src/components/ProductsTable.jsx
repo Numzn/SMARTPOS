@@ -1,4 +1,5 @@
 import React from 'react';
+import { taxTypeFor, taxRateFor } from '../utils/tax';
 import { Clock, BarChart2, Pencil, Puzzle, Trash2 } from 'lucide-react';
 import { getRegistrationStatusBadge } from '../utils/productUtils';
 
@@ -117,7 +118,7 @@ const ProductsTable = ({
                         <div className="text-red-600">{product.zraRegistrationError}</div>
                       )}
                       <div className="text-gray-500">
-                        VAT: {product.vatCategoryCode || 'STANDARD'}
+                        Tax: {taxTypeFor(product)} ({taxRateFor(taxTypeFor(product))}%)
                       </div>
                       {product.zraClassificationCode && (
                         <div className="text-gray-500">Class: {product.zraClassificationCode}</div>

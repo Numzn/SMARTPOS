@@ -22,6 +22,8 @@ describe('PATCH /api/settings/business — zraEnabled', () => {
   const app = createTestApp('/api/settings', settingsRouter);
 
   beforeAll(async () => {
+    // Other suites share this database and may have switched the flag on.
+    await prisma.businessProfile.deleteMany({ where: { id: 'default' } });
     await ensureDefaultBusinessProfile();
   });
 

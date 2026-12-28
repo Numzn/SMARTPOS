@@ -3,6 +3,7 @@ const { defaultBranchCode } = require('../lib/branchCode');
 const auditService = require('./auditService');
 const zraCodesService = require('./zraCodesService');
 const prisma = require('../lib/prisma');
+const { taxTypeFor } = require('../lib/tax');
 
 const PRODUCT_SELECT = {
   id: true,
@@ -11,6 +12,7 @@ const PRODUCT_SELECT = {
   zraClassificationCode: true,
   zraRegistrationStatus: true,
   taxType: true,
+  vatCategoryCode: true,
   zraPackageUnit: true,
   zraQuantityUnit: true,
 };
@@ -65,7 +67,7 @@ async function resolveVsdcCodes(product) {
   const [pkgUnitCd, qtyUnitCd, vatCatCd] = await Promise.all([
     product.zraPackageUnit ? product.zraPackageUnit : zraCodesService.resolveDefaultCode('PACKAGING_UNITS', 'BX').then((r) => r.code),
     product.zraQuantityUnit ? product.zraQuantityUnit : zraCodesService.resolveDefaultCode('UNIT_OF_MEASURE', 'EA').then((r) => r.code),
-    product.taxType ? product.taxType : zraCodesService.getDefaultTaxTypeCode(),
+    taxTypeFor(product),
   ]);
   return { pkgUnitCd, qtyUnitCd, vatCatCd };
 }
