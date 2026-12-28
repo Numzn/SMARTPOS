@@ -6,6 +6,8 @@
 >
 > **What the 2026-12-28 pass checked**: structure, counts, routes, tenancy, sign-in, the checkout path and the gaps in §21 were compared with the code. Fine detail inside §9.3, §9.4, §9.6, §9.7, §10, §12 and §13 was largely carried over from the August pass. No test suite was run for this update.
 >
+> **Later on 2026-12-28** the till and shift parts (§5 to §9.5, §12, §15, §18, §19, §23) were rewritten for the till rules (`3061a91` onwards), with the code and its tests at hand.
+>
 > **How to keep this useful**: when you make a structural change (new module, new flow, changed state machine), update the relevant section here in the same session. If this doc says something the code no longer does, fix the doc.
 >
 > **Related documents**:
@@ -138,7 +140,7 @@ There is no controller or repository layer: routes call `lib`/`services`, which 
 | **Sale/checkout** | `lib/saleFiscal.js`, `services/zraInvoice.js` | `components/CheckoutModal.jsx` |
 | **Refunds, debit notes** | `lib/{saleRefund,saleDebitNote}.js` | `components/sales/` |
 | **Fiscal recovery** | `lib/{fiscalReconcile,fiscalInvoiceNumber}.js` | (operations only) |
-| **Registers, shifts, cash** | `routes/{registers,shifts}.js`, `lib/{register,shift,cashierDeclaration,zReport,shiftAdjustment}.js` | `pages/CashRegisterPage.jsx`, `components/shifts/`, `cashier/modern/HandoverModal.jsx` |
+| **Registers, shifts, cash** | `routes/{registers,shifts}.js`, `lib/{register,tillTurn,shift,cashierDeclaration,zReport,shiftAdjustment}.js` | `hooks/useRegisterShiftInit.js`, `components/shifts/`, `pages/CashRegisterPage.jsx`, `cashier/modern/HandoverModal.jsx`, `lib/{tillWords,shiftReport,shiftPdf}.js` |
 | **Discounts** | `lib/discountPolicy.js` | `cashier/modern/CartSection.jsx` |
 | **Inventory** | `routes/inventory/`, `lib/{inventoryStock,inventoryAdjust}.js` | `pages/InventoryPage.jsx` |
 | **Import/export** | `lib/{inventoryImport,productImport,csv}.js` | product and stock-take import modals |
@@ -182,8 +184,9 @@ There is no controller or repository layer: routes call `lib`/`services`, which 
 
 ### Tills, shifts and cash
 - **Branch → Register → Till**: a physical checkout position. Sales and shifts record the till.
-- **Shift**: `INITIALIZING → OPEN → PENDING_RECONCILIATION → CLOSED`. **ShiftCashier** records who operated it, so a till can be handed over.
-- **ShiftCashMovement**, **ZReport** (immutable), **CashierDeclaration** (cash counts), **ShiftAdjustment**.
+- **Shift**: `OPEN → PENDING_RECONCILIATION → CLOSED` (`INITIALIZING` only in the older flow, §12). **`Shift.userId` only says who opened it.** `checkMode` says whether a second person checked the cash or the owner did it alone.
+- **ShiftCashier**: one row per person's turn on a shift. The row with no `endedAt` is who is on the till *now*; a partial unique index allows one such row per person.
+- **ShiftCashMovement**, **ZReport** (immutable; also who ended the shift, how and why), **CashierDeclaration** (cash counts: whose count it was, and what the drawer should have held at a handover), **ShiftAdjustment**.
 - **CashierCartSession / CashierCartLine / CashierScanEvent**: the server's copy of the cart; not fiscal.
 
 ### Purchasing
@@ -210,7 +213,7 @@ Mounted in `smart-pos-backend/index.js` under `/api`. Business routes need `auth
 | `platform.js` | `/api/platform` | Platform owner only: overview, customers, registrations (approve/reject), invitations, suspend/reactivate, audit, emails |
 | `public.js` | `/api/public` | `GET /registration-challenge`, `POST /registrations`, view/accept invitations |
 | `sales.js` | `/api/sales` | `POST /checkout` (fiscal, main path), `POST /` (pending only), `/:id/fiscalize` (retry), `/:id/refund`, `/:id/debit-note` |
-| `shifts.js` | `/api/shifts` | `/ensure`, `/open-for-till`, `/:id/confirm-opening`, `/:id/handover`, cash in/out/paid-out/safe-drop, `/:id/end`, `/declaration`, `/close`, `/reopen`, `/adjustments` |
+| `shifts.js` | `/api/shifts` | `/mine` (the till I am on, counts I owe), `/tills` (every till and who is on it), `/open-for-till`, `/:id/handover`, cash in/out/paid-out/safe-drop, `/:id/end`, `/declaration`, `/close`, `/reopen`, `/adjustments`; older flow: `/open`, `/ensure`, `/:id/confirm-opening` |
 | `tillLock.js`, `tillApprovals.js` | `/api/till` | Cart sessions, scan, approval-gated line reversal; approval tickets |
 | `products.js`, `categories.js` | `/api/products`, `/api/categories` | CRUD, composition, bulk register, CSV |
 | `inventory/` | `/api/inventory` | Stock, `/receive`, `/adjust`, `/bulk-adjust`, `/history`, expiry, import/export, reports |
@@ -254,12 +257,13 @@ Mounted in `smart-pos-backend/index.js` under `/api`. Business routes need `auth
 - 60-second per-business cache, cleared on write.
 - **ADMIN has no code-level bypass**: every permission is an explicit, toggleable row.
 - New permissions added by a release are given to every business at start-up (`lib/permissionTopUp.js`); ones an administrator switched off stay off.
-- `shifts:operate` is separate from `shifts:reconcile`/`viewExpected`/`viewVariance`, so a cashier never sees expected cash or closes their own drawer.
+- `shifts:operate` is separate from `shifts:reconcile`/`viewExpected`/`viewVariance`, so a cashier never sees expected cash or closes their own drawer. Turning `shifts:operate` off for a role on the Roles page stops that role from working a till.
 - The frontend hides what you cannot do, but the backend is the real check.
 
 **2. Rank + PIN supervisor approval** (`lib/approval.js`; `VIEWER/AUDITOR(0) < CASHIER(1) < SUPERVISOR(2) < MANAGER(3) < ADMIN(4)`), unaffected by matrix edits:
 - Gated actions: **LINE_REVERSAL**, **ORDER_DISCOUNT**, **SHIFT_END**.
-- `requestApproval()` checks the approver's PIN or password. **Self-approval is hard-blocked.**
+- `requestApproval()` checks the approver's PIN or password. **Nobody can approve their own request.**
+- Ending a shift with nobody else there is *not* a ticket: `endShift()` checks the person's own PIN or password (`confirmItIsMe()`), and only in the two cases §12 names.
 - The ticket is short-lived, single-use and bound to the action; the mutation consumes it inside its own transaction.
 
 **Route guards**: `requireRole`, `requirePermission`, `requireAllPermissions`, `requireAnyPermission`; refusals are audited.
@@ -379,17 +383,17 @@ SalesPage → DebitNoteModal → POST /api/sales/:id/debit-note
 
 ### 9.5 Shift lifecycle (see §12 for full detail)
 ```
-(cashier lands on /cashier, no active shift) ──ensureShiftForLogin() [POST /shifts/ensure]──▶ INITIALIZING
-INITIALIZING ──confirmOpeningCash() [POST /shifts/:id/confirm-opening]──▶ OPEN
-INITIALIZING ──cancelInitializingShift() [POST /shifts/:id/cancel-initialization, shifts:reopen]──▶ (deleted)
-OPEN ──handover to another cashier (cash declared, type HANDOVER)──▶ still OPEN
-OPEN ──(cash movements: CASH_IN/CASH_OUT/PAID_OUT/SAFE_DROP, unrestricted)──▶ still OPEN
-OPEN ──SHIFT_END approval (Supervisor+ PIN, no self-approval)──▶ PENDING_RECONCILIATION
-                                                                  + immutable ZReport frozen
-PENDING_RECONCILIATION ──cashier submits CashierDeclaration (physical count, immutable)──▶ (same)
-PENDING_RECONCILIATION ──closeShift() by a DIFFERENT user, compares declaration vs Z──▶ CLOSED
-CLOSED ──reopenShift() [Manager+]──▶ PENDING_RECONCILIATION (never back to OPEN)
-CLOSED ──ShiftAdjustment [Supervisor+]──▶ (same, annotates variance, never edits frozen numbers)
+(on no till) ──pick a till + count the opening cash [POST /shifts/open-for-till]──▶ OPEN
+OPEN ──sales, refunds, cash in/out, paid out, safe drop──▶ OPEN
+OPEN ──handover [POST /shifts/:id/handover]: cash counted, next person takes over──▶ OPEN
+OPEN ──end [POST /shifts/:id/end]──▶ PENDING_RECONCILIATION + immutable ZReport, endMode =
+         SECOND_PERSON  a supervisor, manager or admin signs it off with their PIN
+         LEFT_SHIFT     one of them who never worked it ends it alone: own PIN/password + a reason
+         OWNER_ALONE    the owner ends a shift they worked themselves: own PIN/password
+PENDING_RECONCILIATION ──count [POST /:id/declaration], now or later──▶ (same)
+PENDING_RECONCILIATION ──check [POST /:id/close], count compared with the Z──▶ CLOSED
+CLOSED ──reopen [Manager+]──▶ PENDING_RECONCILIATION (never back to OPEN)
+CLOSED ──ShiftAdjustment [Supervisor+]──▶ (same, explains a variance, never edits frozen numbers)
 ```
 
 ### 9.6 Purchasing (PO → GRN → stock)
@@ -446,23 +450,40 @@ PENDING → FISCAL_SUBMITTING → COMPLETED → REFUNDED (only on full-refund co
 
 ## 12. Shift Architecture
 
-This is a recently redesigned subsystem (commit `e38b2c3`, "Z-report/reconciliation redesign") — the core idea is **decoupling the cash count from Z-report generation**, so they're two independent, immutable, sequential facts that are only ever *compared*, never blended. A same-day follow-up (commit `96681b9`, "auto-create shift on cashier login, opening-cash confirmation") replaced the manual "Open Shift" button with an automatic init step gated on a physical cash count — see step 0 below.
+Two ideas carry it:
+
+- **The count and the expected figure are separate facts** (commit `e38b2c3`). Ending a shift freezes a `ZReport`; the cash count is entered on its own; they only ever meet when the shift is checked.
+- **Three till rules** (2026-12-28, `lib/tillTurn.js`), which answered 14 faults found by walking the whole process:
+  1. **You are on a till only when you say so.** Signing in never opens a shift. Supervisors, managers and admins on no till see the list of tills (`TillList.jsx`) and take one with "Start selling on …" plus the opening cash. A cashier's screen goes straight to the till their device is.
+  2. **Money belongs to the till you are on right now.** Sales, refunds and cash movements go to the shift of the person's open `ShiftCashier` row, never to "the shift they opened". On no till, a sale is refused with `409 NOT_ON_A_TILL`: nothing is saved, the basket is kept, and the message says who ended the shift. Somebody on no till who refunds in cash is asked which open till the money comes out of (`REFUND_NEEDS_A_TILL`). One till per person.
+  3. **Whoever is left can finish a shift, and the report says who did.** See End, Count and Check below.
 
 ```
-ShiftStatus: INITIALIZING → OPEN → PENDING_RECONCILIATION → CLOSED
-                                                            ↖ reopenShift() [Manager+, lands back in PENDING_RECONCILIATION]
+ShiftStatus: OPEN → PENDING_RECONCILIATION → CLOSED
+                              ↖ reopenShift() [Manager+]
 ```
 
-0. **Initialize** (`POST /shifts/ensure`, `shifts:operate`) — a cashier landing on `/cashier` with no active shift for their `(userId, branchId)` gets one immediately via `ensureShiftForLogin()`, in status `INITIALIZING`. The till is fully blocked (a non-dismissable `OpeningCashPrompt.jsx`, no tabs/product-grid) until they confirm their physically-counted opening cash via `POST /shifts/:id/confirm-opening` → `confirmOpeningCash()`, which transitions `INITIALIZING → OPEN` and **resets `openedAt` to the confirmation moment** (so shift duration / Z-report timestamps mean "when the till started operating," not idle time before confirming). `POST /shifts/:id/cancel-initialization` (`shifts:reopen`, i.e. Supervisor+) hard-deletes a stuck `INITIALIZING` row — the escape hatch for an abandoned prompt, since nothing else can. Race-safety (double-click, two tabs, retried requests never creating two shifts for one user) is enforced by Postgres itself via a **partial unique index** on `(userId, branchId) WHERE status IN ('OPEN','INITIALIZING')` (and a second one on `tillId`, so a till has one active shift) — this has no `schema.prisma` representation (Prisma has no filtered-unique syntax), so it's invisible to `prisma db push`/migration-history baselining; a loud comment on the `Shift` model plus a dedicated test asserting the index exists via `pg_indexes` are the only things enforcing it stays known. The old manual `POST /shifts/open` route still exists, unremoved — no UI calls it anymore, but many backend tests use it directly as a fixture helper.
-1. **Open** (superseded by step 0 for real UI traffic; `POST /shifts/open` still callable directly) — one open/initializing shift per `(userId, branchId)`. Captures `openingFloat` + notes.
-2. **Operate** — `recordCashMovement()`: `CASH_IN | CASH_OUT | PAID_OUT | SAFE_DROP`, cashier-initiated, no approval gate, only while `OPEN`.
-3. **End** (`POST /shifts/:id/end`) — requires a consumed `SHIFT_END` `SupervisorApproval` (Supervisor+ PIN, **no self-approval ever, hard invariant**). In one transaction: consumes the approval, computes `buildZReportTotals()`, freezes a `ZReport` row (`expectedClosingCash = openingFloat + cashSales − cashRefunds + cashIn − cashOut − paidOut − safeDropsTotal`, counting only `COMPLETED` cash-paid sales/refunds), sets `status = PENDING_RECONCILIATION`. **No update route for `ZReport` exists anywhere** — it is genuinely frozen.
-4. **Declare** (`POST /shifts/:id/declaration`) — the shift's own cashier submits `CashierDeclaration` (physical cash count, `declaredTotal` + optional denomination breakdown), independently and after the Z already exists. **Immutable once created**; a wrong count is corrected later only via a `ShiftAdjustment`, never re-submitted.
-5. **Close** (`POST /shifts/:id/close`) — the only point the two frozen facts meet: requires the declaration to exist (409 otherwise), computes `variance = declaredTotal − expectedClosingCash`, and **requires the reconciler to be a different user than the shift owner** (`SELF_RECONCILE_DENIED` — even ADMIN can't self-reconcile).
-6. **Reopen** (Manager+) — `CLOSED → PENDING_RECONCILIATION`, never back to `OPEN`; cash movements stay locked out.
-7. **Adjustment** (`ShiftAdjustment`, Supervisor+) — only on a `CLOSED` shift with an existing `ZReport`; requires `reason` + `resolutionNote`; purely additive, never mutates the frozen `expectedClosingCash`/`declaredTotal`.
+**`lib/tillTurn.js` is the one place that answers "who is on which till?" and "who may finish this?"** Use `getCurrentOperatingShiftForUser()`, `holdMyShift()` (inside a transaction that adds money), `tillBoard()` and `allowedOn()`. Every shift the API returns carries `you` (`{ mine, end, count, check }`), so a screen offers only what will work; the routes enforce the same functions again.
 
-**Registers, tills and handover** (added after this section was first written): a shift can be opened for a specific till (`POST /shifts/open-for-till`). A till with an active shift is **handed over** (`POST /shifts/:id/handover`), not reopened: the outgoing cashier's declared cash is compared with expected cash and recorded as a `HANDOVER` declaration, and `ShiftCashier` tracks who is operating. Check `lib/shift.js` for who counts as the operator; `Shift.userId` is only the opener.
+1. **Open** (`POST /shifts/open-for-till`): one open shift per till and one till per person, both enforced by Postgres.
+2. **Operate**: `recordCashMovement()` for `CASH_IN | CASH_OUT | PAID_OUT | SAFE_DROP`, only while `OPEN`. Anything that adds money takes a shared lock on the shift's row and ending or handing over takes it alone (`lockShift()`), so nothing slips in while figures are frozen.
+3. **Hand over** (`POST /shifts/:id/handover`): the outgoing person's count is stored as a `HANDOVER` declaration together with what the drawer should have held, and the next person's turn starts. The report shows the difference.
+4. **End** (`POST /shifts/:id/end`): in one transaction, computes `buildZReportTotals()` and freezes the `ZReport` (`expectedClosingCash = openingFloat + cashSales − cashRefunds + cashIn − cashOut − paidOut − safeDropsTotal`). **No update route for `ZReport` exists.** Refused for a moment while a sale is still being sent (`SALE_IN_PROGRESS`). Who may:
+   - with `approvalId`: a consumed `SHIFT_END` ticket signed by somebody else (`SECOND_PERSON`);
+   - with `credential` + `reason`: a supervisor, manager or admin who never worked the shift, from any device (`LEFT_SHIFT`);
+   - with `credential`: the **owner**, even of a shift they worked (`OWNER_ALONE`).
+5. **Count** (`POST /shifts/:id/declaration`): the person who was on the till last, or, when they are gone, somebody with `shifts:countCash` who never worked it. The owner always may. It can wait: Sell shows "Count the cash from Till X" until it is done, and Cash Register lists it under "To count". **Immutable**; a wrong count is explained later with a `ShiftAdjustment`.
+6. **Check** (`POST /shifts/:id/close`, `shifts:reconcile`): needs the count, computes `variance = declaredTotal − expectedClosingCash`. The checker must be somebody who neither worked the shift nor counted it (`SELF_RECONCILE_DENIED`), except the owner; `Shift.checkMode` records which it was.
+7. **Reopen** (Manager+): `CLOSED → PENDING_RECONCILIATION`, never back to `OPEN`; cash movements stay locked out.
+8. **Adjust** (`ShiftAdjustment`, Supervisor+): only on a `CLOSED` shift with a `ZReport`; needs `reason` + `resolutionNote`; never changes a frozen figure.
+
+The Z-report (screen, print and PDF) has a **Who Did What** part: everybody who was on the till and when, who ended it and why, who signed, counted and checked, every handover with its difference, and a plain note when the owner did it alone. The wording is in `src/lib/shiftReport.js`.
+
+**The cost of rule 3**: nobody double-checks the owner's own drawer. That was the owner's decision, so that a person working alone can close up; it is always marked on the report.
+
+**The older flow** (`POST /shifts/ensure`, `/open`, `/:id/confirm-opening`, status `INITIALIZING`) makes shifts with no till and no `ShiftCashier` rows. No screen uses it now, but many tests do. For those shifts only, `Shift.userId` is also who is on them.
+
+**Partial unique indexes** (Prisma cannot express these, so they are only in the migrations; tests check `pg_indexes`): one active shift per till, one open turn per person (`shift_cashiers_one_till_per_person`), and one active shift per person and branch for shifts with no till.
 
 **Reporting**: shift/cash reconciliation is folded into `GET /api/reports/shifts`, not a separate "cash report" endpoint.
 
@@ -507,7 +528,9 @@ ShiftStatus: INITIALIZING → OPEN → PENDING_RECONCILIATION → CLOSED
   - `ProductGrid.jsx` uses a **split-scroll layout**, not `position: sticky` — the search/filter row is a plain, always-visible box living outside a separate scrolling container that holds only the card grid. This replaced an earlier sticky-header version that hit a real Chromium bug where scrolled-past grid rows stayed visibly painted above the "stuck" bar instead of clipping under it. The row itself holds a search input, an **availability view** selector (`In Stock` [default] / `All Products` / `Out of Stock` — framed as a view of the catalog rather than a filter the cashier manages, and replacing an earlier plain checkbox), a sort dropdown (name/price/stock), a category **Filter** dropdown, and a live count (`N of M` once the view is hiding results). When the default In Stock view leaves the grid sparse, a trailing note below the results states how many more products are hidden and why (`out of stock or unregistered`), with a one-click link back to the All Products view.
   - `CartSection.jsx` now owns the **Checkout** button directly, pinned inline below the totals inside its own panel — there is no more fixed bottom action bar spanning the screen. Discount controls render only when `discountAllowed` is true (a fail-closed default while the discount policy is still loading).
 
-  Cashiers explicitly never see `expectedCash`/`variance` figures anywhere in this surface (`useEndShiftFlow` only exposes the resulting Z-number to the caller) — segregation of duties is enforced by what data the frontend even receives, not just by permission checks on buttons.
+  On no till, `useRegisterShiftInit.js` decides what stands in place of the products: the list of tills, the opening cash, or why there is nothing to do (§12). A basket survives being taken off a till. While somebody sells, the page looks every 20 seconds whether they are still on their till.
+
+  Cashiers explicitly never see `expectedCash`/`variance` figures anywhere in this surface (`EndShiftSheet.jsx` only shows the resulting Z-number) — segregation of duties is enforced by what data the frontend even receives, not just by permission checks on buttons.
 - **Back-office surface**: Sales, Cash Register, Products, Inventory, Customers, Suppliers, Purchasing, Reports, Users, Roles, Settings, Devices (till enrolment and device status; replaced the Printers page), ZRA Sync, Audit, plus Account for every user. All lazy-loaded behind `ProtectedRoute`.
 - **Platform surface** (`/platform/*`): NUMZ-only shell for dashboard, customers, registrations, emails, audit and account.
 - **Public surface**: landing page at `/` (real app screenshots, no offline or compliance claims), `/register`, `/invite/:token`, `/login`, `/setup-till`, and `/download` for the desktop installer (served by Caddy on Numzlab).
@@ -550,7 +573,7 @@ No payment gateway, SMS service or analytics integration exists.
 - **Stock reservation before fiscal commit**: never oversell — stock is reserved at `PENDING`/`FISCAL_SUBMITTING`, only truly deducted on confirmed VSDC success, released on any failure.
 - **Tax computed on post-discount base**: line discount reduces the taxable amount before `taxAmt` is calculated.
 - **Discount authorization is role/policy-based, not size-based** (a deliberate 2026 redesign, replacing an old "under 10% is free" threshold model — that threshold logic is still computed by `resolveLineDiscount()` but no longer used to gate anything).
-- **No self-approval, anywhere, ever** — a user can never approve their own line reversal, discount, or shift end; a shift owner can never reconcile their own shift close. This is a hard invariant, not a permission that could theoretically be granted.
+- **Nobody approves their own request**: not a line reversal, a discount or a shift end. Whoever worked or counted a shift cannot check it either. **The one exception is the owner**, who may end, count and check their own shift alone; the Z-report says so (§12).
 - **ZRA classification/tax fields are snapshotted onto `SaleItem`/`RefundItem`/`DebitNoteItem` at creation time**, not read live from `Product` at submission time — prevents a later product reclassification from silently altering an already-fiscalized or retried transaction.
 - **Sale line-item tax/classification fields are frozen**, but **cash movements and stock adjustments require no supervisor approval** — the approval-gating design targets specific high-fraud-risk actions (removing scanned items, discounting, ending a shift), not every mutating action.
 - **CSV imports cannot bypass the audit trail** — both stock-take and product-catalog imports route through the same functions (and the same `StockAdjustment`/audit writes) as manual single-record operations.
@@ -587,7 +610,8 @@ Before building something new, check whether one of these already does it:
 | Show a modal | `src/components/ui/Modal.jsx` (+ `useDialog` hook) — accessible, focus-trapped, Escape-to-close | Several older components still hand-roll `fixed inset-0` overlays (`CheckoutModal`, `RefundModal`, `DebitNoteModal`, inline `InventoryPage` modals) — treat these as debt, not a pattern to copy |
 | Build a labeled form field | `src/components/ui/Field.jsx` (`TextField`/`TextAreaField`/`SelectField`) — proper `id`/`htmlFor`/`aria-*` wiring | Don't hand-roll `<label>`/`<input>` pairs |
 | Format currency | `src/utils/cartTotals.js`'s `formatZmw()` | Several dashboard components still hand-roll `Intl.NumberFormat` calls — don't add a fifth copy |
-| End a shift from any UI surface | `src/hooks/useEndShiftFlow.js` | Don't reimplement the approval-ticket dance per page |
+| End a shift from any UI surface | `src/components/shifts/EndShiftSheet.jsx` | Pass it the shift with its `you`; it picks the right way to end it. Don't rebuild the approval-ticket or PIN steps per page |
+| Find who is on a till, or what somebody may do about a shift | `smart-pos-backend/lib/tillTurn.js` | Never use `Shift.userId` for this |
 | Export a report/journal to PDF | `src/lib/shiftPdf.js` | — |
 | Parse/build CSV | `smart-pos-backend/lib/csv.js` (hand-rolled RFC4180-ish, no dependency) | — |
 
@@ -667,7 +691,7 @@ Established, intentional choices — do not "fix" these without understanding wh
 - **No suspended sales, credit/account tender, or gift vouchers** — deliberately omitted (registers/tills were omitted too, then built); each "expands scope without strengthening the core POS" (project memory, direct quote).
 - **Discount authorization is role/policy-based, not percentage-threshold-based** — a deliberate replacement of an earlier "under 10% is free" model; the old threshold-calculation code path (`resolveLineDiscount`'s `requiresApproval` output) is retained but explicitly retired from actually gating anything.
 - **ADMIN has no authorization bypass** — every permission, including ADMIN's, is a real toggle-able `RolePermission` row, to avoid maintaining two authorization models (one configurable, one hardcoded-privileged).
-- **Self-approval is structurally impossible**, not merely discouraged — enforced at the code level for line reversal, discount, shift-end, and shift-close-reconciliation, with no configuration flag to relax it.
+- **Self-approval is structurally impossible for approval tickets** (line reversal, discount, shift end), with no setting to relax it. Checking your own shift is blocked in the same way. **Relaxed once, on purpose (2026-12-28):** the owner of a business may finish their own shift alone, because one-person shops could not close at all. It is recorded as `OWNER_ALONE`, never hidden.
 - **Cash-count and Z-report generation are decoupled by design** — a physical cash count never influences the frozen expected-cash figure, and the frozen figure is computed before any count happens; the two are only ever compared, never blended, and always by different users.
 - **Sale-time snapshotting of tax/classification fields onto line items** — a later Product edit must never retroactively change what an already-submitted (or retried) sale reports to ZRA.
 - **GRN receiving fires ZRA purchase reporting asynchronously and non-blockingly** — a receive should never fail or roll back because VSDC happens to be down; sync gaps are retryable later, not silently ignored (persisted `zraSyncedAt`/`lastSyncError` fields make gaps visible).
@@ -707,7 +731,7 @@ Established, intentional choices — do not "fix" these without understanding wh
 | Debit notes | `smart-pos-backend/lib/saleDebitNote.js` |
 | Stock reserve/deduct/restore | `smart-pos-backend/lib/inventoryStock.js` |
 | Stock adjustment (manual/CSV) | `smart-pos-backend/lib/inventoryAdjust.js` (canonical — not `routes/inventory/adjustments.js`'s inline copy) |
-| Shift open/end/close/reconcile | `smart-pos-backend/lib/shift.js`, `lib/cashierDeclaration.js`, `lib/zReport.js`, `lib/shiftAdjustment.js` |
+| Shift open/end/close/reconcile | `smart-pos-backend/lib/tillTurn.js` (who is on a till, who may finish it), `lib/shift.js`, `lib/cashierDeclaration.js`, `lib/zReport.js`, `lib/shiftAdjustment.js` |
 | Supervisor PIN approval | `smart-pos-backend/lib/approval.js`, `routes/tillApprovals.js` |
 | Till/cart tamper-check | `smart-pos-backend/lib/tillLock.js` |
 | Discount rules | `smart-pos-backend/lib/discountPolicy.js` |
@@ -722,7 +746,7 @@ Established, intentional choices — do not "fix" these without understanding wh
 | App bootstrap / schedulers | `smart-pos-backend/index.js` |
 | Cashier till UI | `smart-pos-frontend/src/components/cashier/modern/CashierDashboard.jsx` (+ `CashierTopBar.jsx`, `ProductGrid.jsx`, `CartSection.jsx` in the same folder) |
 | Checkout UI | `smart-pos-frontend/src/components/CheckoutModal.jsx` |
-| Shift/reconciliation UI | `smart-pos-frontend/src/pages/CashRegisterPage.jsx` |
+| Shift/reconciliation UI | `smart-pos-frontend/src/pages/CashRegisterPage.jsx`, `src/components/shifts/`, `src/hooks/useRegisterShiftInit.js` |
 | Global sidebar / nav structure | `smart-pos-frontend/src/components/layout/Sidebar.jsx`, `navItems.js`, `MainLayout.jsx` |
 | Frontend API client | `smart-pos-frontend/src/lib/apiClient.js` |
 | Frontend auth state | `smart-pos-frontend/src/contexts/AuthContext.jsx` |
