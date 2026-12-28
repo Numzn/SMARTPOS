@@ -400,6 +400,9 @@ describe('Cash register / shift lifecycle', () => {
     });
     expect(saleWithShift.shiftId).toBe(shift.id);
 
+    // Finished first: a shift does not end while one of its sales is still being sent.
+    await prisma.sale.update({ where: { id: saleWithShift.id }, data: { status: 'COMPLETED' } });
+
     // No open shift anywhere in the branch yet — nothing to fall back to.
     const userNoShiftAtAll = await createTestUser();
     await endAndReconcile(shift.id, { approver, reconciler, declaredTotal: 0 });

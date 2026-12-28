@@ -291,6 +291,344 @@ describe('Till rules', () => {
     });
   });
 
+  describe('rule 3: whoever is left can finish a shift, and the report says who did', () => {
+    const PIN = '4321';
+    /** The person the business belongs to. Works as an admin, and can always finish. */
+    async function owner(name, extra = {}) {
+      const user = await person('ADMIN', name, { pinHash: await bcrypt.hash(PIN, 4), ...extra });
+      await prisma.tenantMembership.updateMany({ where: { userId: user.id }, data: { role: 'OWNER' } });
+      return user;
+    }
+    const end = (user, shiftId, body) =>
+      request(shifts).post(`/api/shifts/${shiftId}/end`).set('Authorization', as(user)).send(body);
+    const count = (user, shiftId, declaredTotal) =>
+      request(shifts).post(`/api/shifts/${shiftId}/declaration`).set('Authorization', as(user)).send({ declaredTotal });
+    const check = (user, shiftId) =>
+      request(shifts).post(`/api/shifts/${shiftId}/close`).set('Authorization', as(user)).send({});
+    const mine = async (user) => (await request(shifts).get('/api/shifts/mine').set('Authorization', as(user))).body;
+    const statusOf = async (shiftId) => (await prisma.shift.findUnique({ where: { id: shiftId } })).status;
+    const tries = (user) => prisma.approvalAttempt.count({ where: { requesterUserId: user.id } });
+
+    describe('a person working alone', () => {
+      it('S3: the owner ends, counts and checks their own shift, and the report says they did it alone', async () => {
+        const boss = await owner('Boss');
+        const one = await openTill(boss, await till('Till 1'), 100);
+        const sale = (await sell(boss)).body.sale;
+
+        const ended = await end(boss, one.body.id, { credential: PIN });
+        expect(ended.status).toBe(200);
+        expect(ended.body.endMode).toBe('OWNER_ALONE');
+        expect((await count(boss, one.body.id, 100 + sale.total)).status).toBe(201);
+        const closed = await check(boss, one.body.id);
+        expect(closed.status).toBe(200);
+        expect(closed.body).toMatchObject({ status: 'CLOSED', variance: 0, checkMode: 'OWNER_ALONE' });
+
+        const z = await prisma.zReport.findUnique({ where: { shiftId: one.body.id } });
+        expect(z).toMatchObject({
+          endMode: 'OWNER_ALONE', endedByUserId: boss.id, authorizedByUserId: boss.id, supervisorApprovalId: null,
+        });
+        expect((await report(boss, one.body.id)).body.shift).toMatchObject({
+          endMode: 'OWNER_ALONE', endedBy: { name: 'Boss' }, countedBy: { name: 'Boss' }, countedFor: null,
+          closedBy: { name: 'Boss' }, checkMode: 'OWNER_ALONE', endApprovedBy: null,
+        });
+      });
+
+      it('S3: an owner who never set a PIN uses their password', async () => {
+        const boss = await owner('Boss', { pinHash: null, password: await bcrypt.hash('my long password', 4) });
+        const one = await openTill(boss, await till('Till 1'));
+        expect((await end(boss, one.body.id, { credential: 'my long password' })).status).toBe(200);
+      });
+
+      it.each(['CASHIER', 'SUPERVISOR', 'MANAGER', 'ADMIN'])(
+        'a %s who is not the owner needs a second person for their own shift, and being told so costs no try',
+        async (role) => {
+          const worker = await withPin(role, 'Worker');
+          const one = await openTill(worker, await till('Till 1'));
+          const res = await end(worker, one.body.id, { credential: PIN, reason: 'Home time' });
+          expect(res.status).toBe(403);
+          expect(res.body.code).toBe('SECOND_PERSON_NEEDED');
+          expect(await statusOf(one.body.id)).toBe('OPEN');
+          expect(await tries(worker)).toBe(0);
+        }
+      );
+
+      it('nobody but the owner checks a shift they worked, even part of one', async () => {
+        const [manager, boss] = [await withPin('MANAGER', 'Manager'), await owner('Boss')];
+        const alice = await person('CASHIER', 'Alice');
+        const one = await openTill(manager, await till('Till 1'));
+        await handOver(manager, alice, one.body.id, 100);
+        await endWithApproval(alice, boss, one.body.id);
+        await count(alice, one.body.id, 100);
+        const res = await check(manager, one.body.id);
+        expect(res.status).toBe(403);
+        expect(res.body.code).toBe('SELF_RECONCILE_DENIED');
+        const closed = await check(boss, one.body.id);
+        expect(closed.body).toMatchObject({ status: 'CLOSED', checkMode: 'SECOND_PERSON' });
+      });
+    });
+
+    describe('a shift its cashier left open', () => {
+      it('S4: one supervisor ends it from their own device with their own PIN and a reason', async () => {
+        const alice = await person('CASHIER', 'Alice');
+        const boss = await withPin('SUPERVISOR', 'Boss');
+        const one = await openTill(alice, await till('Till 1'));
+
+        const res = await end(boss, one.body.id, { credential: PIN, reason: '  Went home without closing ' });
+        expect(res.status).toBe(200);
+        expect(res.body.endMode).toBe('LEFT_SHIFT');
+        const z = await prisma.zReport.findUnique({ where: { shiftId: one.body.id } });
+        expect(z).toMatchObject({
+          endMode: 'LEFT_SHIFT', endReason: 'Went home without closing', endedByUserId: boss.id,
+          authorizedByUserId: boss.id, cashierUserId: alice.id, supervisorApprovalId: null,
+        });
+        expect(await prisma.shiftCashier.count({ where: { shiftId: one.body.id, endedAt: null } })).toBe(0);
+
+        // D2, seen from the till: Alice is told who ended it, on the next screen and on the next sale.
+        const sale = await sell(alice);
+        expect(sale.status).toBe(409);
+        expect(sale.body.details).toMatchObject({ reason: 'ENDED_BY_OTHER', tillName: 'Till 1', by: 'Boss' });
+        expect(await mine(alice)).toMatchObject({
+          current: null, lastTurn: { reason: 'ENDED_BY_OTHER', by: 'Boss' },
+          toCount: [{ shiftId: one.body.id, tillName: 'Till 1', endedBy: 'Boss' }],
+        });
+        // And the till is free for the next person.
+        expect((await openTill(await person('CASHIER', 'Brian'), { id: one.body.tillId })).status).toBe(201);
+      });
+
+      it('asks why before it asks who', async () => {
+        const boss = await withPin('SUPERVISOR', 'Boss');
+        const one = await openTill(await person('CASHIER', 'Alice'), await till('Till 1'));
+        const res = await end(boss, one.body.id, { credential: 'wrong', reason: '   ' });
+        expect(res.status).toBe(400);
+        expect(res.body.code).toBe('REASON_REQUIRED');
+        expect(await tries(boss)).toBe(0);
+        expect(await statusOf(one.body.id)).toBe('OPEN');
+      });
+
+      it('whoever worked part of it earlier cannot end it alone; another cashier cannot end it at all', async () => {
+        const [manager, alice, brian] = [await withPin('MANAGER', 'Manager'), await person('CASHIER', 'Alice'), await withPin('CASHIER', 'Brian')];
+        const one = await openTill(manager, await till('Till 1'));
+        await handOver(manager, alice, one.body.id, 100);
+        const worked = await end(manager, one.body.id, { credential: PIN, reason: 'Left open' });
+        expect(worked.status).toBe(403);
+        expect(worked.body.code).toBe('SECOND_PERSON_NEEDED');
+        expect((await end(brian, one.body.id, { credential: PIN, reason: 'Left open' })).status).toBe(403);
+        expect(await statusOf(one.body.id)).toBe('OPEN');
+      });
+
+      it('a wrong PIN ends nothing, and guessing is stopped', async () => {
+        const boss = await withPin('SUPERVISOR', 'Boss');
+        const one = await openTill(await person('CASHIER', 'Alice'), await till('Till 1'));
+        for (let i = 0; i < 5; i += 1) {
+          const res = await end(boss, one.body.id, { credential: `000${i}`, reason: 'Left open' });
+          expect(res.status).toBe(403);
+          expect(res.body.code).toBe('WRONG_CREDENTIAL');
+        }
+        // Even the right one now waits.
+        const res = await end(boss, one.body.id, { credential: PIN, reason: 'Left open' });
+        expect(res.status).toBe(429);
+        expect(res.body.code).toBe('APPROVAL_LOCKED');
+        expect(Number(res.headers['retry-after'])).toBeGreaterThan(0);
+        expect(await statusOf(one.body.id)).toBe('OPEN');
+      });
+
+      it('a right PIN forgets the wrong tries of nobody else, and leaves none of its own', async () => {
+        const boss = await withPin('SUPERVISOR', 'Boss');
+        const one = await openTill(await person('CASHIER', 'Alice'), await till('Till 1'));
+        await end(boss, one.body.id, { credential: '0000', reason: 'Left open' });
+        expect(await tries(boss)).toBe(1);
+        expect((await end(boss, one.body.id, { credential: PIN, reason: 'Left open' })).status).toBe(200);
+        expect(await tries(boss)).toBe(1);
+      });
+    });
+
+    describe('the count can wait', () => {
+      it('S5/S6: the cashier is still owed their count at the next sign-in, until it is done', async () => {
+        const alice = await person('CASHIER', 'Alice');
+        const boss = await withPin('SUPERVISOR', 'Boss');
+        const one = await openTill(alice, await till('Till 1'));
+        await endWithApproval(alice, boss, one.body.id);
+        expect((await mine(alice)).toCount).toMatchObject([{ shiftId: one.body.id, tillName: 'Till 1', endedBy: null }]);
+
+        // They can start the next shift with a count still waiting; it is not forgotten.
+        await openTill(alice, await till('Till 2'));
+        expect((await mine(alice)).toCount).toHaveLength(1);
+
+        expect((await count(alice, one.body.id, 100)).status).toBe(201);
+        expect((await mine(alice)).toCount).toEqual([]);
+      });
+
+      it('only whoever was on the till last owes the count', async () => {
+        const [alice, brian] = [await person('CASHIER', 'Alice'), await person('CASHIER', 'Brian')];
+        const boss = await withPin('SUPERVISOR', 'Boss');
+        const one = await openTill(alice, await till('Till 1'));
+        await handOver(alice, brian, one.body.id, 100);
+        await endWithApproval(brian, boss, one.body.id);
+        expect((await mine(alice)).toCount).toEqual([]);
+        expect((await mine(brian)).toCount).toHaveLength(1);
+        expect((await count(alice, one.body.id, 100)).status).toBe(403);
+      });
+
+      it('S5: a manager counts for a cashier who is gone; the report says both names; somebody else checks it', async () => {
+        const alice = await person('CASHIER', 'Alice');
+        const [manager, boss] = [await withPin('MANAGER', 'Manager'), await withPin('SUPERVISOR', 'Boss')];
+        const one = await openTill(alice, await till('Till 1'), 100);
+        await end(manager, one.body.id, { credential: PIN, reason: 'Left open' });
+
+        const counted = await count(manager, one.body.id, 95);
+        expect(counted.status).toBe(201);
+        expect(await prisma.cashierDeclaration.findFirst({ where: { shiftId: one.body.id, type: 'CLOSING' } })).toMatchObject({
+          declaredByUserId: manager.id, countedForUserId: alice.id, declaredTotal: 95,
+        });
+        expect((await mine(alice)).toCount).toEqual([]);
+
+        const self = await check(manager, one.body.id);
+        expect(self.status).toBe(403);
+        expect(self.body.code).toBe('SELF_RECONCILE_DENIED');
+        expect(self.body.error).toMatch(/counted/);
+        const closed = await check(boss, one.body.id);
+        expect(closed.body).toMatchObject({ status: 'CLOSED', variance: -5, checkMode: 'SECOND_PERSON' });
+        expect((await report(boss, one.body.id)).body.shift).toMatchObject({
+          endMode: 'LEFT_SHIFT', endReason: 'Left open', endedBy: { name: 'Manager' },
+          countedBy: { name: 'Manager' }, countedFor: { name: 'Alice' }, closedBy: { name: 'Boss' },
+        });
+      });
+
+      it('a cashier cannot count for another, and an early worker cannot count for the last', async () => {
+        const [manager, alice, brian] = [await withPin('MANAGER', 'Manager'), await person('CASHIER', 'Alice'), await person('CASHIER', 'Brian')];
+        const boss = await withPin('SUPERVISOR', 'Boss');
+        const one = await openTill(manager, await till('Till 1'));
+        await handOver(manager, alice, one.body.id, 100);
+        await endWithApproval(alice, boss, one.body.id);
+        for (const who of [brian, manager]) {
+          const res = await count(who, one.body.id, 100);
+          expect(res.status).toBe(403);
+          expect(res.body.code).toBe('COUNT_NOT_YOURS');
+        }
+      });
+
+      it('two counts sent at the same moment: the first one stands', async () => {
+        const alice = await person('CASHIER', 'Alice');
+        const manager = await withPin('MANAGER', 'Manager');
+        const one = await openTill(alice, await till('Till 1'));
+        await end(manager, one.body.id, { credential: PIN, reason: 'Left open' });
+        const results = await Promise.all([count(alice, one.body.id, 100), count(manager, one.body.id, 90)]);
+        expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+        expect(results.find((r) => r.status === 409).body.code).toBe('DECLARATION_ALREADY_SUBMITTED');
+        expect(await prisma.cashierDeclaration.count({ where: { shiftId: one.body.id, type: 'CLOSING' } })).toBe(1);
+      });
+    });
+
+    describe('ending while something else is happening', () => {
+      it('waits for a sale that is still being sent, but not for one that got stuck', async () => {
+        const alice = await person('CASHIER', 'Alice');
+        const boss = await withPin('SUPERVISOR', 'Boss');
+        const one = await openTill(alice, await till('Till 1'));
+        const sale = (await sell(alice)).body.sale;
+        await prisma.sale.update({ where: { id: sale.id }, data: { status: 'FISCAL_SUBMITTING' } });
+        const busy = await end(boss, one.body.id, { credential: PIN, reason: 'Left open' });
+        expect(busy.status).toBe(409);
+        expect(busy.body.code).toBe('SALE_IN_PROGRESS');
+        expect(await statusOf(one.body.id)).toBe('OPEN');
+
+        await prisma.sale.update({ where: { id: sale.id }, data: { createdAt: new Date(Date.now() - 3 * 60 * 1000) } });
+        expect((await end(boss, one.body.id, { credential: PIN, reason: 'Left open' })).status).toBe(200);
+      });
+
+      it('a refused sign-off is not used up: the same one works once the sale is through', async () => {
+        const alice = await person('CASHIER', 'Alice');
+        const boss = await withPin('SUPERVISOR', 'Boss');
+        const one = await openTill(alice, await till('Till 1'));
+        const sale = (await sell(alice)).body.sale;
+        await prisma.sale.update({ where: { id: sale.id }, data: { status: 'PENDING' } });
+        const ticket = await request(approvals).post('/api/till/approvals').set('Authorization', as(alice)).send({
+          actionType: 'SHIFT_END', credential: PIN, method: 'PIN', approverUserId: boss.id, target: { shiftId: one.body.id },
+        });
+        const approvalId = ticket.body.approvalId;
+        expect((await end(alice, one.body.id, { approvalId })).status).toBe(409);
+        await prisma.sale.update({ where: { id: sale.id }, data: { status: 'COMPLETED' } });
+        expect((await end(alice, one.body.id, { approvalId })).status).toBe(200);
+      });
+
+      it('ended twice at the same moment, by two people: one report', async () => {
+        const [a, b] = [await withPin('SUPERVISOR', 'First'), await withPin('MANAGER', 'Second')];
+        const one = await openTill(await person('CASHIER', 'Alice'), await till('Till 1'));
+        const results = await Promise.all([a, b].map((u) => end(u, one.body.id, { credential: PIN, reason: 'Left open' })));
+        expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+        expect(results.find((r) => r.status === 409).body.code).toBe('SHIFT_NOT_OPEN');
+        expect(await prisma.zReport.count({ where: { shiftId: one.body.id } })).toBe(1);
+      });
+
+      it('two shifts ended at the same moment each get their own Z number', async () => {
+        const boss = await withPin('SUPERVISOR', 'Boss');
+        const opened = [];
+        for (const name of ['Alice', 'Brian', 'Carol']) {
+          opened.push((await openTill(await person('CASHIER', name), await till(`Till ${name}`))).body.id);
+        }
+        const results = await Promise.all(opened.map((id) => end(boss, id, { credential: PIN, reason: 'Closing time' })));
+        expect(results.map((r) => r.status)).toEqual([200, 200, 200]);
+        expect(new Set(results.map((r) => r.body.zNumber)).size).toBe(3);
+      });
+
+      it('sales racing the end are either in the report or refused, never lost between', async () => {
+        const alice = await person('CASHIER', 'Alice');
+        const boss = await withPin('SUPERVISOR', 'Boss');
+        const one = await openTill(alice, await till('Till 1'), 100);
+        const work = [1, 2, 3].map(() => sell(alice));
+        const ending = (async () => {
+          for (let i = 0; i < 40; i += 1) {
+            const res = await end(boss, one.body.id, { credential: PIN, reason: 'Closing time' });
+            if (res.status !== 409 || res.body.code !== 'SALE_IN_PROGRESS') return res;
+            await new Promise((r) => { setTimeout(r, 25); });
+          }
+          throw new Error('never ended');
+        })();
+        const [done, ...sold] = await Promise.all([ending, ...work]);
+        expect(done.status).toBe(200);
+        const through = sold.filter((r) => r.status === 201);
+        expect(sold.filter((r) => r.status !== 201).every((r) => r.body.code === 'NOT_ON_A_TILL')).toBe(true);
+        const z = await prisma.zReport.findUnique({ where: { shiftId: one.body.id } });
+        expect(z.transactionCount).toBe(through.length);
+        expect(z.expectedClosingCash).toBeCloseTo(100 + through.reduce((sum, r) => sum + r.body.sale.total, 0), 2);
+      });
+    });
+
+    it('the ordinary end is unchanged: two people, and the report names both', async () => {
+      const alice = await person('CASHIER', 'Alice');
+      const boss = await withPin('SUPERVISOR', 'Boss');
+      const one = await openTill(alice, await till('Till 1'));
+      expect((await endWithApproval(alice, boss, one.body.id)).body.endMode).toBe('SECOND_PERSON');
+      expect((await report(boss, one.body.id)).body.shift).toMatchObject({
+        endMode: 'SECOND_PERSON', endedBy: { name: 'Alice' }, endApprovedBy: { name: 'Boss' }, endReason: null,
+      });
+      // Neither a sign-off nor a PIN: still refused, as before.
+      const two = await openTill(alice, await till('Till 2'));
+      const bare = await end(alice, two.body.id, {});
+      expect(bare.status).toBe(403);
+      expect(bare.body.code).toBe('APPROVAL_REQUIRED');
+    });
+
+    it('checking again after a shift was reopened starts clean', async () => {
+      const [boss, manager] = [await owner('Boss'), await withPin('MANAGER', 'Manager')];
+      const one = await openTill(boss, await till('Till 1'));
+      await end(boss, one.body.id, { credential: PIN });
+      await count(boss, one.body.id, 100);
+      await check(boss, one.body.id);
+      const reopened = await request(shifts).post(`/api/shifts/${one.body.id}/reopen`).set('Authorization', as(manager)).send({});
+      expect(reopened.status).toBe(200);
+      expect((await prisma.shift.findUnique({ where: { id: one.body.id } })).checkMode).toBeNull();
+      expect((await check(manager, one.body.id)).body.checkMode).toBe('SECOND_PERSON');
+    });
+
+    it('the list of people who can approve never offers the person asking', async () => {
+      const [boss, manager] = [await withPin('SUPERVISOR', 'Boss'), await withPin('MANAGER', 'Manager')];
+      const list = await request(approvals).get('/api/till/approvers').set('Authorization', as(boss));
+      const ids = list.body.approvers.map((a) => a.id);
+      expect(ids).toContain(manager.id);
+      expect(ids).not.toContain(boss.id);
+    });
+  });
+
   describe('the right name', () => {
     it('N1: lists, the report and the Z-report name whoever was on the till last, and say who opened it', async () => {
       const [alice, brian] = [await person('CASHIER', 'Alice'), await person('CASHIER', 'Brian')];

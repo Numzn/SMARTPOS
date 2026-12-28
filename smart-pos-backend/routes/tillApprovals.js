@@ -38,8 +38,9 @@ router.get('/discount-policy', authenticateToken, async (req, res) => {
  */
 router.get('/approvers', authenticateToken, async (req, res) => {
   try {
-    // Only people who work for THIS business, by the role they hold in it.
-    const people = await listStaff({ roles: APPROVER_ROLES });
+    // Only people who work for THIS business, by the role they hold in it, and
+    // never the person asking: nobody signs off their own request.
+    const people = await listStaff({ roles: APPROVER_ROLES, excludeUserId: req.user.userId });
     res.json({ approvers: people.map(({ id, name, role }) => ({ id, name, role })) });
   } catch (error) {
     console.error('Error listing approvers:', error.message);

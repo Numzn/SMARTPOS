@@ -1,16 +1,41 @@
 /**
- * The cashier's physical cash count — submitted independently of the till/
- * POS session, against a shift that has already been through the PIN-gated
- * endShift() (so a ZReport already exists and its expectedClosingCash is
- * already frozen). Deliberately immutable once created: a wrong declaration
+ * The physical cash count at the end of a shift, by the cashier, or by somebody
+ * counting for them. Submitted independently of the till/POS session, against
+ * a shift that has already been through endShift() (so a ZReport already exists
+ * and its expectedClosingCash is already frozen). Deliberately immutable once created: a wrong declaration
  * is corrected via a ShiftAdjustment (lib/shiftAdjustment.js) after
  * reconciliation, never by re-submitting this.
  */
 
 const prisma = require('./prisma');
-const { backfillZReport, isAuthorizedCashier } = require('./shift');
+const { backfillZReport } = require('./shift');
+const { getOperatingCashier, isShiftParticipant } = require('./tillTurn');
+const { staffMember } = require('./staff');
 
-async function submitDeclaration(shiftId, { declaredByUserId, declaredTotal, denominations }) {
+/**
+ * Whose count is this? The cashier who was on the till last counts their own.
+ * When they are gone, somebody with `shifts:countCash` who never worked the
+ * shift counts for them, or the owner does. Returns the cashier it was counted
+ * for, or null when they did it themselves.
+ */
+async function countingFor(shift, userId, canCountForOthers) {
+  const last = await getOperatingCashier(shift.id);
+  const cashierId = last?.userId ?? shift.userId;
+  if (userId === cashierId) return null;
+  if ((await staffMember(prisma, userId))?.isOwner) return cashierId;
+  if (canCountForOthers && !(await isShiftParticipant(shift.id, userId)) && shift.userId !== userId) return cashierId;
+
+  const err = new Error(
+    canCountForOthers
+      ? 'You worked on this shift, so somebody else has to count it.'
+      : 'Only the cashier who worked this shift can submit its declaration'
+  );
+  err.status = 403;
+  err.code = 'COUNT_NOT_YOURS';
+  throw err;
+}
+
+async function submitDeclaration(shiftId, { declaredByUserId, declaredTotal, denominations, canCountForOthers = false }) {
   if (!declaredByUserId) {
     const err = new Error('declaredByUserId is required');
     err.status = 400;
@@ -50,16 +75,7 @@ async function submitDeclaration(shiftId, { declaredByUserId, declaredTotal, den
     err.status = 409;
     throw err;
   }
-  // The current operator, not necessarily the original opener — see
-  // isAuthorizedCashier. A CLOSING declaration is submitted after endShift()
-  // has already closed out every ShiftCashier turn (see the doc comment on
-  // getOperatingCashier), so this still correctly resolves to whoever was
-  // operating the shift right before it ended.
-  if (!(await isAuthorizedCashier(shift, declaredByUserId))) {
-    const err = new Error('Only the cashier who worked this shift can submit its declaration');
-    err.status = 403;
-    throw err;
-  }
+  const countedForUserId = await countingFor(shift, declaredByUserId, canCountForOthers);
 
   // Normally a ZReport already exists by the time a declaration is
   // submitted (endShift() freezes it). The one exception is a shift that
@@ -80,24 +96,32 @@ async function submitDeclaration(shiftId, { declaredByUserId, declaredTotal, den
   // the CLOSING count," so it only ever checks/creates that type. See the
   // partial unique index cashier_declarations_one_closing_per_shift, which
   // enforces the same "only ever one" invariant at the DB level.
-  const existing = await prisma.cashierDeclaration.findFirst({ where: { shiftId, type: 'CLOSING' } });
-  if (existing) {
+  const alreadyCounted = () => {
     const err = new Error('A declaration has already been submitted for this shift');
     err.status = 409;
     err.code = 'DECLARATION_ALREADY_SUBMITTED';
-    throw err;
-  }
+    return err;
+  };
+  const existing = await prisma.cashierDeclaration.findFirst({ where: { shiftId, type: 'CLOSING' } });
+  if (existing) throw alreadyCounted();
 
-  return prisma.cashierDeclaration.create({
-    data: {
-      shiftId,
-      type: 'CLOSING',
-      zReportId: zReport.id,
-      declaredByUserId,
-      declaredTotal: total,
-      denominations: denominations ?? null,
-    },
-  });
+  try {
+    return await prisma.cashierDeclaration.create({
+      data: {
+        shiftId,
+        type: 'CLOSING',
+        zReportId: zReport.id,
+        declaredByUserId,
+        countedForUserId,
+        declaredTotal: total,
+        denominations: denominations ?? null,
+      },
+    });
+  } catch (error) {
+    // The cashier and a manager sent theirs at the same moment: the first one stands.
+    if (error.code === 'P2002') throw alreadyCounted();
+    throw error;
+  }
 }
 
 async function getDeclaration(shiftId) {

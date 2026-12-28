@@ -4,9 +4,10 @@
  * credential: a ticket authorizes exactly one action on one session/target
  * and is consumed atomically inside the same transaction as that action.
  *
- * `requestApproval` is the only place a raw PIN/password is ever checked.
- * Everything downstream (till-lock reversals, order-level discount approval)
- * only ever sees an `approvalId`, never the credential itself.
+ * `requestApproval` (somebody else's) and `confirmItIsMe` (your own) are the
+ * only places a raw PIN/password is ever checked at the till. Everything
+ * downstream (till-lock reversals, order-level discount approval) only ever
+ * sees an `approvalId`, never the credential itself.
  */
 const bcrypt = require('bcryptjs');
 const { ROLE_RANK } = require('../middleware/auth');
@@ -113,6 +114,41 @@ async function requestApproval(db, { approverUserId, requesterUserId, credential
   });
 }
 
+/**
+ * The person signed in proves it is really them, with their own PIN or their
+ * own password (either will do, so there is nothing to choose). For the few
+ * things one person may finish alone: see endShift() in lib/shift.js. It is not
+ * an approval. It makes no ticket and allows nothing by itself.
+ *
+ * Tries are counted exactly like a sign-off's, so a screen left signed in does
+ * not make a PIN guessable.
+ */
+async function confirmItIsMe(db, { userId, credential }) {
+  if (!userId || typeof credential !== 'string' || !credential) {
+    const err = new Error('Enter your PIN or password.');
+    err.status = 400;
+    err.code = 'CREDENTIAL_REQUIRED';
+    throw err;
+  }
+  const attempt = await reserveAttempt({ requesterUserId: userId, approverUserId: userId });
+
+  const me = await staffMember(db, userId);
+  let right = false;
+  if (me && me.isActive) {
+    for (const hash of [me.pinHash, me.password]) {
+      if (!right && hash) right = await bcrypt.compare(credential, hash);
+    }
+  }
+  if (!right) {
+    const err = new Error('That PIN or password is not right.');
+    err.status = 403;
+    err.code = 'WRONG_CREDENTIAL';
+    throw err;
+  }
+  await attempt.release();
+  return me;
+}
+
 function targetsMatch(approval, target = {}) {
   if (approval.actionType === 'LINE_REVERSAL') {
     return approval.targetProductId === (target.productId ?? null) && approval.targetQuantity === (target.quantity ?? null);
@@ -185,4 +221,4 @@ async function consumeApproval(tx, approvalId, { actionType, sessionId, target =
   return tx.user.findUnique({ where: { id: approval.approverUserId } });
 }
 
-module.exports = { requestApproval, consumeApproval, targetsMatch, APPROVAL_TTL_MS };
+module.exports = { requestApproval, consumeApproval, confirmItIsMe, targetsMatch, APPROVAL_TTL_MS };

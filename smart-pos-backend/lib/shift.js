@@ -7,7 +7,8 @@ const prisma = require('./prisma');
 const { defaultBranchCode } = require('./inventoryStock');
 const { nextSequentialNumber } = require('./sequentialNumber');
 const { createZReport } = require('./zReport');
-const { consumeApproval } = require('./approval');
+const { consumeApproval, confirmItIsMe } = require('./approval');
+const { staffMember } = require('./staff');
 const {
   shiftInclude,
   getCurrentOperatingShiftForUser,
@@ -19,10 +20,13 @@ const {
   getOperatingCashier,
   isAuthorizedCashier,
   isShiftParticipant,
+  workedShift,
+  aloneMode,
   withPeople,
 } = require('./tillTurn');
 
 const round2 = (n) => parseFloat((n || 0).toFixed(2));
+const personOnly = { select: { id: true, name: true, email: true } };
 
 // A sale that was refunded later was still rung up, and its money still went
 // into the drawer. The refund is its own line, going out. Counting only
@@ -466,39 +470,104 @@ async function buildZReportTotals(tx, shiftId) {
 }
 
 /**
- * End a shift — Supervisor+ PIN required, no exceptions (including for a
- * Supervisor ending their own shift; self-approval is unconditionally
- * blocked in lib/approval.js). Atomically: consumes the SHIFT_END approval
- * ticket, freezes every figure into an immutable ZReport row, and locks the
- * shift for reconciliation. No financial figures are exposed by this
- * function's return value beyond what's already frozen into the ZReport —
- * the caller (route layer) decides what to show whom.
+ * May this person end this shift with nobody else there? Says why not when they
+ * may not, and only then asks them to prove who they are, so that being refused
+ * never costs a try.
  */
-async function endShift(shiftId, { approvalId }) {
+async function endAlone(shift, { userId, credential, reason }) {
+  const me = await staffMember(prisma, userId);
+  const worked = await workedShift(shift, userId);
+  const mode = me && me.isActive ? aloneMode({ ...me, worked }) : null;
+  if (!mode) {
+    const err = new Error(
+      worked
+        ? 'You worked on this shift, so somebody else has to end it with you.'
+        : 'A supervisor, manager or admin has to end this shift.'
+    );
+    err.status = 403;
+    err.code = 'SECOND_PERSON_NEEDED';
+    throw err;
+  }
+  if (mode === 'LEFT_SHIFT' && !reason) {
+    const err = new Error("Say why you're ending this shift. It goes on the Z-report.");
+    err.status = 400;
+    err.code = 'REASON_REQUIRED';
+    throw err;
+  }
+  await confirmItIsMe(prisma, { userId, credential });
+  return { mode, userId };
+}
+
+// A sale still being sent (the tax device can take a minute) belongs in these
+// figures. An older unfinished one is stuck, and must not hold a shift open.
+const STILL_SENDING_MS = 2 * 60 * 1000;
+
+async function refuseWhileSelling(tx, shiftId) {
+  const where = {
+    shiftId,
+    status: { in: ['PENDING', 'FISCAL_SUBMITTING'] },
+    createdAt: { gte: new Date(Date.now() - STILL_SENDING_MS) },
+  };
+  if ((await tx.sale.count({ where })) + (await tx.refund.count({ where })) === 0) return;
+  const err = new Error('A sale on this till is still going through. Wait a moment, then end the shift.');
+  err.status = 409;
+  err.code = 'SALE_IN_PROGRESS';
+  throw err;
+}
+
+/**
+ * End a shift. Atomically freezes every figure into an immutable ZReport row
+ * and locks the shift for its cash to be counted and checked.
+ *
+ * It takes one of two things, and the ZReport keeps which (endMode):
+ *  - `approvalId`: a supervisor, manager or admin other than the person asking
+ *    signed it off (SECOND_PERSON). The ticket is consumed here.
+ *  - `credential`: the person asking proves who they are, and may finish it
+ *    alone (LEFT_SHIFT with a `reason`, or OWNER_ALONE). See aloneMode().
+ *
+ * No financial figures are exposed by this function's return value beyond
+ * what's already frozen into the ZReport — the caller (route layer) decides
+ * what to show whom.
+ */
+async function endShift(shiftId, { approvalId, endedByUserId = null, credential, reason } = {}) {
   const shift = await prisma.shift.findUnique({ where: { id: shiftId } });
   if (!shift) {
     const err = new Error('Shift not found');
     err.status = 404;
     throw err;
   }
-  if (shift.status !== 'OPEN') {
-    const err = new Error(`Cannot end a shift with status ${shift.status}`);
+  const refuseUnlessOpen = (status) => {
+    if (status === 'OPEN') return;
+    const err = new Error(`Cannot end a shift with status ${status}`);
     err.status = 409;
+    err.code = 'SHIFT_NOT_OPEN';
     throw err;
-  }
+  };
+  refuseUnlessOpen(shift.status);
 
-  return prisma.$transaction(async (tx) => {
-    const approver = await consumeApproval(tx, approvalId, {
-      actionType: 'SHIFT_END',
-      sessionId: null,
-      target: { shiftId },
-    });
+  const why = String(reason ?? '').trim().slice(0, 300) || null;
+  const alone =
+    !approvalId && credential != null
+      ? await endAlone(shift, { userId: endedByUserId, credential, reason: why })
+      : null;
+
+  const freeze = async (tx) => {
+    // Held alone: whatever was being added to this shift is in, and nothing more can be.
+    refuseUnlessOpen(await lockShift(tx, shiftId, { alone: true }));
+    await refuseWhileSelling(tx, shiftId);
+
+    const authorizedByUserId = alone
+      ? alone.userId
+      : (await consumeApproval(tx, approvalId, { actionType: 'SHIFT_END', sessionId: null, target: { shiftId } })).id;
 
     const totals = await buildZReportTotals(tx, shiftId);
     const zReport = await createZReport(tx, shiftId, {
       ...totals,
-      authorizedByUserId: approver.id,
-      supervisorApprovalId: approvalId,
+      authorizedByUserId,
+      supervisorApprovalId: alone ? null : approvalId,
+      endMode: alone ? alone.mode : 'SECOND_PERSON',
+      endReason: why,
+      endedByUserId,
     });
 
     const updatedShift = await tx.shift.update({
@@ -517,7 +586,16 @@ async function endShift(shiftId, { approvalId }) {
     });
 
     return { shift: updatedShift, zReport };
-  });
+  };
+
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await prisma.$transaction(freeze);
+    } catch (error) {
+      // Two shifts ended at the same moment took the same Z number: take the next.
+      if (error.code !== 'P2002' || attempt >= 3) throw error;
+    }
+  }
 }
 
 /**
@@ -540,17 +618,17 @@ async function backfillZReport(tx, shiftId, { triggeredByUserId = null } = {}) {
 }
 
 /**
- * Reconcile a shift: compares the frozen ZReport.expectedClosingCash against
- * the cashier's own CashierDeclaration.declaredTotal — neither number is
- * recomputed or re-entered here, both already exist and are read-only by
- * this point. `reconcilerUserId` must differ from the shift's owner AND
- * from everyone who ever operated it via ShiftCashier (see
- * isShiftParticipant) — a hard invariant, not permission-gated, mirroring
- * SELF_APPROVAL_DENIED in lib/approval.js: a till can never be balanced by
- * anyone who worked it, regardless of what role or permissions that person
- * holds (including ADMIN — segregation of duties is structural, not a
- * privilege check), and regardless of whether they were the original
- * opener or someone it was later handed to.
+ * Check a shift ("reconcile"): compares the frozen ZReport.expectedClosingCash
+ * against the CashierDeclaration.declaredTotal — neither number is recomputed
+ * or re-entered here, both already exist and are read-only by this point.
+ *
+ * It is done by a second person: nobody who worked any part of the shift, and
+ * nobody who counted its cash, whatever their role or permissions (including
+ * ADMIN — it is about who did the work, not a privilege check).
+ *
+ * The one exception is the business's OWNER, who can always finish. A business
+ * run by one person would otherwise never close a single shift. The shift keeps
+ * the difference (checkMode OWNER_ALONE) and the Z-report prints it.
  */
 async function closeShift(shiftId, { reconcilerUserId, notes }) {
   const shift = await prisma.shift.findUnique({ where: { id: shiftId } });
@@ -571,17 +649,24 @@ async function closeShift(shiftId, { reconcilerUserId, notes }) {
     err.status = 400;
     throw err;
   }
-  if (reconcilerUserId === shift.userId || (await isShiftParticipant(shiftId, reconcilerUserId))) {
-    const err = new Error('A shift cannot be reconciled by anyone who worked it');
-    err.status = 403;
-    err.code = 'SELF_RECONCILE_DENIED';
-    throw err;
-  }
 
   // shiftId is no longer unique on its own (see the V1 register/till model's
   // OPENING/HANDOVER declaration types) — closeShift() specifically needs
   // the CLOSING one.
   const declaration = await prisma.cashierDeclaration.findFirst({ where: { shiftId, type: 'CLOSING' } });
+
+  const worked = await workedShift(shift, reconcilerUserId);
+  const counted = declaration?.declaredByUserId === reconcilerUserId;
+  if ((worked || counted) && !(await staffMember(prisma, reconcilerUserId))?.isOwner) {
+    const err = new Error(
+      worked
+        ? 'You worked on this shift, so somebody else has to check it.'
+        : 'You counted this cash, so somebody else has to check it.'
+    );
+    err.status = 403;
+    err.code = 'SELF_RECONCILE_DENIED';
+    throw err;
+  }
   if (!declaration) {
     const err = new Error('The cashier has not submitted a physical cash declaration for this shift yet');
     err.status = 409;
@@ -590,6 +675,11 @@ async function closeShift(shiftId, { reconcilerUserId, notes }) {
   }
 
   return prisma.$transaction(async (tx) => {
+    if ((await lockShift(tx, shiftId, { alone: true })) !== 'PENDING_RECONCILIATION') {
+      const err = new Error('Shift is already closed');
+      err.status = 409;
+      throw err;
+    }
     let zReport = await tx.zReport.findUnique({ where: { shiftId } });
     if (!zReport) {
       // Only reachable for a shift that entered PENDING_RECONCILIATION
@@ -619,6 +709,7 @@ async function closeShift(shiftId, { reconcilerUserId, notes }) {
         countedCash: declaration.declaredTotal,
         expectedCash: zReport.expectedClosingCash,
         variance,
+        checkMode: worked || counted ? 'OWNER_ALONE' : 'SECOND_PERSON',
         closingNotes: notes || null,
       },
       include: shiftInclude,
@@ -654,6 +745,7 @@ async function reopenShift(shiftId, { notes } = {}) {
       countedCash: null,
       expectedCash: null,
       variance: null,
+      checkMode: null,
       closingNotes: notes || shift.closingNotes,
     },
     include: shiftInclude,
@@ -948,7 +1040,7 @@ async function getShiftReport(shiftId) {
     closedByUser,
     zReport,
     [people],
-    handoverCounts,
+    declarations,
   ] = await Promise.all([
     // Only actually used for an OPEN shift with no ZReport yet — computed
     // eagerly either way since it's cheap and keeps this Promise.all simple;
@@ -985,10 +1077,16 @@ async function getShiftReport(shiftId) {
           select: { id: true, name: true, email: true },
         })
       : null,
-    prisma.zReport.findUnique({ where: { shiftId } }),
+    prisma.zReport.findUnique({ where: { shiftId }, include: { endedBy: personOnly, authorizedBy: personOnly } }),
     withPeople([shift]),
-    prisma.cashierDeclaration.findMany({ where: { shiftId, type: 'HANDOVER' }, orderBy: { declaredAt: 'asc' } }),
+    prisma.cashierDeclaration.findMany({
+      where: { shiftId, type: { in: ['HANDOVER', 'CLOSING'] } },
+      include: { declaredBy: personOnly, countedFor: personOnly },
+      orderBy: { declaredAt: 'asc' },
+    }),
   ]);
+  const handoverCounts = declarations.filter((d) => d.type === 'HANDOVER');
+  const count = declarations.find((d) => d.type === 'CLOSING');
 
   // Selling stops when the shift ends; the cash may be checked much later.
   const endedAt = new Date(shift.endedAt || shift.closedAt || Date.now());
@@ -1030,7 +1128,16 @@ async function getShiftReport(shiftId) {
       openingFloat: shift.openingFloat,
       openingNotes: shift.openingNotes,
       closingNotes: shift.closingNotes,
+      // Who finished it, and how: one person, or two.
+      endMode: zReport?.endMode ?? null,
+      endReason: zReport?.endReason ?? null,
+      endedBy: zReport?.endedBy ?? null,
+      endApprovedBy: zReport?.endMode === 'SECOND_PERSON' ? zReport.authorizedBy : null,
+      countedAt: count?.declaredAt ?? null,
+      countedBy: count?.declaredBy ?? null,
+      countedFor: count?.countedFor ?? null,
       closedBy: closedByUser,
+      checkMode: shift.checkMode,
       // Present once the shift has been through the PIN-gated endShift() —
       // the frontend uses this to know a Z has been generated (and to link
       // to GET /:id/z-report) independent of whether it's been reconciled yet.

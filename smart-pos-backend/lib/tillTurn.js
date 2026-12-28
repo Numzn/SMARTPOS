@@ -20,6 +20,7 @@ const prisma = require('./prisma');
 const { defaultBranchCode } = require('./branchCode');
 const { staffMember } = require('./staff');
 const { getEffectivePermissions } = require('./permissions');
+const { ROLE_RANK } = require('../middleware/auth');
 
 const person = { select: { id: true, name: true, email: true } };
 
@@ -197,6 +198,24 @@ async function isShiftParticipant(shiftId, userId, db = prisma) {
 }
 
 /**
+ * How this person may end a shift with nobody else there, or null when they
+ * need a second person.
+ *  - LEFT_SHIFT: a supervisor, manager or admin who never worked it. They are
+ *    the second person already.
+ *  - OWNER_ALONE: the owner, even of a shift they worked themselves. Somebody
+ *    has to be able to finish when nobody else is there; the report says so.
+ */
+function aloneMode({ role, isOwner, worked }) {
+  if (worked) return isOwner ? 'OWNER_ALONE' : null;
+  return (ROLE_RANK[role] ?? -1) >= ROLE_RANK.SUPERVISOR ? 'LEFT_SHIFT' : null;
+}
+
+/** Did this person work any part of it? Covers the older kind of shift, which has no turns. */
+async function workedShift(shift, userId, db = prisma) {
+  return shift.userId === userId || isShiftParticipant(shift.id, userId, db);
+}
+
+/**
  * Adds to each shift who is on it now (or was last), since when, who opened it,
  * its till, and everybody who had a turn. `shifts` need `user` loaded.
  */
@@ -224,6 +243,42 @@ async function withPeople(shifts, db = prisma) {
       turns: own.map(({ user, startedAt, endedAt, note }) => ({ user, startedAt, endedAt, note })),
     };
   });
+}
+
+/** Ended shifts whose cash this person still has to count: they were on the till last. */
+async function countsOwedBy(userId, db = prisma) {
+  const shifts = await db.shift.findMany({
+    where: {
+      status: 'PENDING_RECONCILIATION',
+      declarations: { none: { type: 'CLOSING' } },
+      OR: [{ userId }, { shiftCashiers: { some: { userId } } }],
+    },
+    include: { user: person, zReport: { include: { endedBy: person } } },
+    orderBy: { endedAt: 'desc' },
+  });
+  return (await withPeople(shifts, db))
+    .filter((s) => s.cashier.id === userId)
+    .map((s) => ({
+      shiftId: s.id,
+      shiftNumber: s.shiftNumber,
+      tillName: s.till?.name ?? null,
+      endedAt: s.endedAt,
+      endedBy: s.zReport?.endedBy && s.zReport.endedBy.id !== userId ? s.zReport.endedBy.name : null,
+    }));
+}
+
+/**
+ * What a person's till screen needs to know: the shift they are on, the counts
+ * they still owe, and, when they are on none, how their last turn finished.
+ */
+async function tillStateFor(userId, branchId = defaultBranchCode()) {
+  const [current, toCount] = await Promise.all([getCurrentOperatingShiftForUser(userId, branchId), countsOwedBy(userId)]);
+  const why = current ? null : (await notOnATill(userId)).details;
+  return {
+    current: current ? (await withPeople([current]))[0] : null,
+    toCount,
+    lastTurn: why && why.reason !== 'NONE' ? why : null,
+  };
 }
 
 /** Of these people, who is on a till now: Map of person id to the till's name. */
@@ -261,7 +316,11 @@ module.exports = {
   getOperatingCashier,
   isAuthorizedCashier,
   isShiftParticipant,
+  workedShift,
+  aloneMode,
   withPeople,
+  countsOwedBy,
+  tillStateFor,
   tillsHeldBy,
   openTillChoices,
 };

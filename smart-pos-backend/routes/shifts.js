@@ -23,7 +23,7 @@ const {
   getActiveShiftForTill,
   getCurrentOperatingShiftForUser,
 } = require('../lib/shift');
-const { withPeople, tillsHeldBy, rolesThatWorkATill } = require('../lib/tillTurn');
+const { withPeople, tillsHeldBy, rolesThatWorkATill, tillStateFor } = require('../lib/tillTurn');
 const { submitDeclaration } = require('../lib/cashierDeclaration');
 const { listStaff } = require('../lib/staff');
 const { createAdjustment, listAdjustments } = require('../lib/shiftAdjustment');
@@ -140,6 +140,23 @@ router.get(
     }
   }
 );
+
+/**
+ * GET /api/shifts/mine — what this person's own till screen needs to know: the
+ * shift they are on (or null), the ended shifts whose cash they still have to
+ * count, and how their last turn finished ("Mary ended your shift"). Asked on
+ * sign-in and whenever the screen comes back, so a shift ended from another
+ * device is noticed before the next sale, not during it.
+ */
+router.get('/mine', authenticateToken, requirePermission('shifts:operate'), async (req, res) => {
+  try {
+    const mine = await tillStateFor(req.user.userId, req.user.branchId || defaultBranchCode());
+    res.json({ ...mine, current: mine.current && stripShiftFigures(mine.current, req.user.permissions) });
+  } catch (error) {
+    console.error('Error reading the till state:', error);
+    sendError(res, error, 'Failed to read your till');
+  }
+});
 
 /**
  * GET /api/shifts/active-tills — every currently OPEN or INITIALIZING shift,
@@ -579,7 +596,13 @@ router.get('/:id/z-report', authenticateToken, requirePermission('shifts:viewExp
       include: {
         cashier: { select: { id: true, name: true, email: true } },
         authorizedBy: { select: { id: true, name: true, email: true } },
-        declaration: true,
+        endedBy: { select: { id: true, name: true, email: true } },
+        declaration: {
+          include: {
+            declaredBy: { select: { id: true, name: true, email: true } },
+            countedFor: { select: { id: true, name: true, email: true } },
+          },
+        },
       },
     });
     if (!zReport) {
@@ -691,39 +714,54 @@ router.post('/:id/paid-out', authenticateToken, canOperateOrRecordMovement, hand
 router.post('/:id/safe-drop', authenticateToken, canOperateOrRecordMovement, handleCashMovement('SAFE_DROP'));
 
 /**
- * POST /api/shifts/:id/end — request (and, with a valid ticket, complete)
- * ending a shift. Requires a consumed SHIFT_END approval ticket
- * (approvalId in the body, minted via POST /api/till/approvals) — a
- * Supervisor+ PIN, no exceptions, enforced here regardless of who's calling
- * (even a Supervisor ending their own shift needs a second person; self-
- * approval is unconditionally blocked in lib/approval.js). Atomically
- * generates the immutable ZReport and locks the shift for reconciliation —
- * this endpoint's response never includes financial figures beyond what
- * stripShiftFigures already allows the caller to see.
+ * POST /api/shifts/:id/end — end a shift. The body carries one of:
+ *  - `approvalId`: a SHIFT_END ticket another supervisor, manager or admin
+ *    signed (POST /api/till/approvals). Never your own; see lib/approval.js.
+ *  - `credential`: the caller's own PIN or password, to finish it alone. Only
+ *    for a supervisor, manager or admin who never worked the shift (with a
+ *    `reason`), or for the owner. See endShift() in lib/shift.js.
+ * Atomically generates the immutable ZReport and locks the shift for its cash
+ * to be counted — this endpoint's response never includes financial figures
+ * beyond what stripShiftFigures already allows the caller to see.
  */
-router.post('/:id/end', authenticateToken, canOperateOrRecordMovement, async (req, res) => {
+const canEndAShift = requireAnyPermission('shifts:operate', 'shifts:recordMovement', 'shifts:reconcile');
+router.post('/:id/end', authenticateToken, canEndAShift, async (req, res) => {
   try {
     const shift = await prisma.shift.findUnique({ where: { id: req.params.id } });
     if (!shift) {
       return res.status(404).json({ error: 'Shift not found' });
     }
-    // Current operator only (see isAuthorizedCashier — a handover recipient
-    // is authorized, the original opener no longer is once they've handed
-    // off), with a shifts:reconcile override for a supervisor force-ending
-    // a shift its cashier forgot to end.
+    // Whoever is on it (see isAuthorizedCashier — a handover recipient is
+    // authorized, the original opener no longer is once they've handed off),
+    // or anybody who checks shifts, for one its cashier left behind.
     if (!(await isAuthorizedCashier(shift, req.user.userId)) && !req.user.permissions.includes('shifts:reconcile')) {
       return res.status(403).json({ error: 'Access denied' });
     }
 
-    const { shift: ended, zReport } = await endShift(req.params.id, { approvalId: req.body.approvalId });
+    const { shift: ended, zReport } = await endShift(req.params.id, {
+      approvalId: req.body.approvalId,
+      credential: req.body.credential,
+      reason: req.body.reason,
+      endedByUserId: req.user.userId,
+    });
 
+    const alone = zReport.endMode !== 'SECOND_PERSON';
+    const who = req.user.email || req.user.userId;
     auditService.safeLog(auditService.eventTypes.SHIFT_END_AUTHORIZED, {
       ...auditService.contextFromReq(req),
       entityType: 'SHIFT',
       entityId: ended.id,
       action: 'END',
-      newValues: { approvalId: req.body.approvalId, zNumber: zReport.zNumber },
-      description: `Shift ${ended.id} ended by ${req.user.email || req.user.userId}, authorized via approval ${req.body.approvalId} — ${zReport.zNumber} generated`,
+      newValues: {
+        approvalId: req.body.approvalId,
+        zNumber: zReport.zNumber,
+        endMode: zReport.endMode,
+        endReason: zReport.endReason,
+      },
+      description: alone
+        ? `Shift ${ended.id} ended by ${who} with their own PIN or password (${zReport.endMode})${zReport.endReason ? `: ${zReport.endReason}` : ''} — ${zReport.zNumber} generated`
+        : `Shift ${ended.id} ended by ${who}, authorized via approval ${req.body.approvalId} — ${zReport.zNumber} generated`,
+      riskLevel: alone ? 'MEDIUM' : 'LOW',
     });
     auditService.safeLog(auditService.eventTypes.Z_REPORT_GENERATED, {
       ...auditService.contextFromReq(req),
@@ -736,35 +774,40 @@ router.post('/:id/end', authenticateToken, canOperateOrRecordMovement, async (re
     res.json({
       shift: stripShiftFigures(ended, req.user.permissions),
       zNumber: zReport.zNumber,
+      endMode: zReport.endMode,
     });
   } catch (error) {
-    if (error.code === 'SELF_APPROVAL_DENIED' || error.code === 'APPROVAL_REQUIRED') {
+    if (['APPROVAL_REQUIRED', 'SECOND_PERSON_NEEDED', 'WRONG_CREDENTIAL', 'APPROVAL_LOCKED'].includes(error.code)) {
       auditService.safeLog(auditService.eventTypes.PERMISSION_DENIED, {
         ...auditService.contextFromReq(req),
         entityType: 'SHIFT',
         entityId: req.params.id,
-        description: `Blocked shift-end attempt without a valid SHIFT_END approval: ${error.code}`,
+        description: `Shift end refused: ${error.code}`,
         success: false,
+        riskLevel: error.code === 'APPROVAL_LOCKED' ? 'HIGH' : undefined,
       });
     }
+    if (error.code === 'APPROVAL_LOCKED') res.set('Retry-After', String(error.retryAfter));
     console.error('Error ending shift:', error);
-    res.status(error.status || 500).json({ error: error.message || 'Failed to end shift', code: error.code });
+    sendError(res, error, 'Failed to end shift');
   }
 });
 
 /**
- * POST /api/shifts/:id/declaration — the cashier's own physical cash count,
- * submitted independently of the till (never at the POS). Ownership is
- * enforced inside lib/cashierDeclaration.js itself (the shift's own cashier
- * only) — this is the one place ownership, not a broader permission, is the
- * correct check, since a declaration is inherently personal.
+ * POST /api/shifts/:id/declaration — the physical cash count of an ended
+ * shift, submitted independently of the till (never at the POS). Whose count
+ * it may be is decided inside lib/cashierDeclaration.js: the cashier who was on
+ * it last, or, when they are gone, somebody with shifts:countCash who never
+ * worked it, or the owner.
  */
-router.post('/:id/declaration', authenticateToken, canOperateOrRecordMovement, async (req, res) => {
+const canCount = requireAnyPermission('shifts:operate', 'shifts:recordMovement', 'shifts:countCash');
+router.post('/:id/declaration', authenticateToken, canCount, async (req, res) => {
   try {
     const declaration = await submitDeclaration(req.params.id, {
       declaredByUserId: req.user.userId,
       declaredTotal: req.body.declaredTotal,
       denominations: req.body.denominations,
+      canCountForOthers: req.user.permissions.includes('shifts:countCash'),
     });
 
     auditService.safeLog(auditService.eventTypes.CASHIER_DECLARATION_SUBMITTED, {
@@ -772,8 +815,10 @@ router.post('/:id/declaration', authenticateToken, canOperateOrRecordMovement, a
       entityType: 'SHIFT',
       entityId: req.params.id,
       action: 'DECLARE',
-      newValues: { declaredTotal: declaration.declaredTotal },
-      description: `Cashier declaration submitted for shift ${req.params.id}: ${declaration.declaredTotal}`,
+      newValues: { declaredTotal: declaration.declaredTotal, countedForUserId: declaration.countedForUserId },
+      description: declaration.countedForUserId
+        ? `Cash counted for the cashier of shift ${req.params.id} by ${req.user.email || req.user.userId}: ${declaration.declaredTotal}`
+        : `Cashier declaration submitted for shift ${req.params.id}: ${declaration.declaredTotal}`,
     });
 
     res.status(201).json(declaration);
@@ -787,9 +832,9 @@ router.post('/:id/declaration', authenticateToken, canOperateOrRecordMovement, a
  * POST /api/shifts/:id/close — reconcile. Compares the frozen
  * ZReport.expectedClosingCash against the cashier's own
  * CashierDeclaration.declaredTotal — neither figure is entered or
- * recomputed here, both already exist (lib/shift.js:closeShift). The
- * reconciler can never be the shift's own owner (hard-enforced independent
- * of permissions — see SELF_RECONCILE_DENIED).
+ * recomputed here, both already exist (lib/shift.js:closeShift). Nobody who
+ * worked or counted the shift may check it (hard-enforced independent of
+ * permissions — see SELF_RECONCILE_DENIED), except the business's owner.
  */
 router.post('/:id/close', authenticateToken, requirePermission('shifts:reconcile'), async (req, res) => {
   try {
@@ -807,9 +852,10 @@ router.post('/:id/close', authenticateToken, requirePermission('shifts:reconcile
         countedCash: closed.countedCash,
         expectedCash: closed.expectedCash,
         variance: closed.variance,
+        checkMode: closed.checkMode,
       },
-      description: `Shift ${closed.id} reconciled by ${req.user.email || req.user.userId} — variance ${closed.variance}`,
-      riskLevel: Math.abs(closed.variance || 0) > 0 ? 'MEDIUM' : 'LOW',
+      description: `Shift ${closed.id} reconciled by ${req.user.email || req.user.userId}${closed.checkMode === 'OWNER_ALONE' ? ' (the owner, alone)' : ''} — variance ${closed.variance}`,
+      riskLevel: Math.abs(closed.variance || 0) > 0 || closed.checkMode === 'OWNER_ALONE' ? 'MEDIUM' : 'LOW',
     });
     if (closed.variance) {
       auditService.safeLog(auditService.eventTypes.SHIFT_VARIANCE_FLAGGED, {
